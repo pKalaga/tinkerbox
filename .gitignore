@@ -1,0 +1,40 @@
+# OS & editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / TypeScript
+node_modules/
+dist/
+build/
+.turbo/
+npm-debug.log*
+
+# Go / Rust
+*.exe
+*.test
+*.out
+target/
+
+# Logs & temporary files
+*.log
+tmp/
