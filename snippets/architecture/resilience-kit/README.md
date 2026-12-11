@@ -9,72 +9,73 @@ tags: [architecture, resilience, circuit-breaker, bulkhead, idempotency, python,
 
 # Composable Resilience Kit
 
-A single slow dependency can take down a healthy service in seconds.
-When downstream latency jumps, caller threads block waiting on sockets, timeouts trigger retry storms, and retries on ambiguous failures risk double-charging or duplicating side effects.
+A single slow downstream service can take down a healthy caller in seconds.
+Slow responses block worker threads, timeouts trigger retry storms, and retries on ambiguous failures duplicate side effects.
 
-This kit solves those three failure modes by composing **Idempotency Store**, **Circuit Breaker**, and **Bulkhead** in a strict pipeline.
-You get heavily commented, zero-dependency implementations in Python and Go, deterministic fault-injection tests, and an interactive browser lab (`demo.html`) to watch each failure mode play out live.
+This kit prevents all three failures by composing **Idempotency Store**, **Circuit Breaker**, and **Bulkhead** in one pipeline.
+You get heavily commented Python and Go implementations with zero external dependencies.
+The kit also includes deterministic fault-injection tests and an interactive browser lab (`demo.html`).
 
 ## The problem this kit solves
 
 Distributed services rarely fail cleanly.
-Instead, a partial slowdown in one dependency triggers three compounding failures on the caller side:
+A latency spike in one downstream service triggers three compounding failures on the caller:
 
-1. **Thread and connection starvation:** By Little's Law (`L = λ · W`), if downstream latency (`W`) increases 100x from `50ms` to `5s`, concurrent in-flight requests (`L`) increase 100x at the same arrival rate (`λ`). One slow API exhausts every worker thread in your service.
-2. **Retry amplification:** If four service hops each retry three times on timeout, a single user request generates up to `3^4 = 81` downstream attempts. Those retries crush a dependency that is already struggling to recover.
-3. **Duplicate side effects:** When a network timeout occurs after a downstream write succeeds, the caller cannot tell whether the request succeeded or failed. Retrying without an idempotency key duplicates payments, emails, or state mutations.
+- **Worker thread starvation:** Little's Law states `L = λ · W`. If downstream latency (`W`) rises 100x from `50ms` to `5s`, in-flight calls (`L`) rise 100x at the same arrival rate (`λ`). One slow downstream service exhausts every worker thread.
+- **Retry amplification:** If four service hops each retry three times on timeout, one user request generates up to `3^4 = 81` downstream attempts. That flood crushes a downstream service trying to recover.
+- **Duplicate side effects:** If a timeout happens after a downstream write commits, the caller cannot confirm the outcome. Retrying without an idempotency key duplicates charges, emails, or state mutations.
 
-## Where this kit applies (and where it does not)
+## Where this kit applies and its limits
 
-Use these primitives on **outbound calls** from your service to any dependency whose latency or availability you do not control.
+Apply these primitives to **outbound calls** toward any downstream service whose latency or availability you do not control.
 
 ### High-value scenarios
 
-| Scenario | Primary failure risk | How this kit protects your service |
+| Scenario | Primary failure risk | How this kit protects the caller |
 | :--- | :--- | :--- |
-| **Payment, billing, or order APIs** | Network timeout causes duplicate charge on retry | **Idempotency Store** replays the original receipt for identical keys and rejects payload mismatches (`422`). |
-| **Third-party SaaS or email APIs** | Vendor latency spike blocks all web workers | **Bulkhead** caps concurrent calls to that vendor so unrelated endpoints stay fast. |
-| **Internal RPC fan-out** | One unhealthy downstream service cascades across callers | **Circuit Breaker** trips to `OPEN` and fails fast instead of piling up timeouts. |
-| **Post-outage service restarts** | Thousands of clients probe a restarting dependency at once | **Circuit Breaker** limits `HALF_OPEN` trial probes (combine with jittered cooldowns across hosts). |
+| **Payment, billing, or order APIs** | Network timeout causes duplicate charge on retry | **Idempotency Store** replays the cached receipt for identical keys and rejects payload mismatches (`422`). |
+| **Third-party email or hosted APIs** | Vendor latency spike blocks every worker thread | **Bulkhead** caps concurrent calls to that downstream service so unrelated endpoints stay responsive. |
+| **Internal Remote Procedure Call (RPC) fan-out** | One unhealthy downstream service cascades across callers | **Circuit Breaker** trips to `OPEN` and fails fast instead of piling up timeouts. |
+| **Post-outage service restarts** | Thousands of callers probe a restarting host at once | **Circuit Breaker** caps `HALF_OPEN` trial probes (pair with jittered cooldowns across hosts). |
 
 ### Explicit boundaries and production upgrades
 
-This kit runs **in-process** with zero external dependencies so you can read and step through every line.
-Before deploying these patterns across a multi-node cluster, add four production companions:
+This kit runs **in-process** with zero external dependencies so you can read every line.
+Before deploying these patterns to a multi-node cluster, add four production controls:
 
-- **Shared idempotency store:** Replace the in-memory dictionary with a durable store (for example, PostgreSQL unique keys or Redis with atomic `SET NX`) so retries hitting a different host see the same key.
-- **Jittered `HALF_OPEN` cooldowns:** Add random jitter to each host's cooldown timer so 500 pods do not send recovery probes at the exact same millisecond.
-- **Retry budgets:** Cap client retries globally (for example, <= 10% of total requests) instead of applying a fixed retry count per request.
-- **Server-side protection:** Combine client-side resilience with load-balancer slow-start and server admission control; a client-side bulkhead protects the *caller*, not an unprotected server under external abuse.
+- **Shared Idempotency Store:** Use a durable store such as PostgreSQL unique keys or Redis `SET NX`. Retries that land on another host then see the same key.
+- **Jittered `HALF_OPEN` cooldowns:** Add random jitter to each host's cooldown timer. Jitter stops 500 pods from probing a recovering downstream service at the exact same millisecond.
+- **Retry budgets:** Cap client retries globally (for example, `<= 10%` of total traffic) instead of retrying every request a fixed number of times.
+- **Server-side protection:** Pair client-side resilience with load-balancer slow-start and server admission control. A client-side Bulkhead protects the caller, not an exposed server under external abuse.
 
 ## Case study: why big outages spiral (Nov 12–13, 2026 Outlook outage lens)
 
-Large cloud outages—including the November 12–13, 2026 Microsoft Outlook / Exchange Online disruption—often last hours longer than the initial bug because of a **metastable failure loop**.
-Even after engineers deploy a fix, the accumulated traffic load keeps the system stuck in a degraded state.
+Major cloud outages—such as the November 12–13, 2026 Microsoft Outlook / Exchange Online disruption—often outlast the original bug.
+They persist because accumulated retry traffic traps the system in a **metastable failure loop**.
 
 ### Four stages of a metastable failure loop
 
-1. **Trigger:** A configuration change, routing error, or TLS handshake glitch pushes latency from `50ms` to `15s`.
-2. **Queue saturation:** Under Little's Law (`L = λ · W`), threads, sockets, and connection pools fill up on both callers and servers.
-3. **Domino collapse:** Callers time out and retry, multiplying incoming traffic 3x–10x. Health checks fail on overloaded hosts, so load balancers pull hosts out of rotation and dump their load onto fewer survivors.
-4. **Recovery stampede:** Engineers roll back the bad change and restart servers. Waiting clients immediately flood cold caches and fresh pools, pushing latency back to `15s` and restarting the loop.
+1. **Trigger:** A configuration change, routing error, or Transport Layer Security (TLS) handshake glitch pushes latency from `50ms` to `15s`.
+2. **Queue saturation:** Under Little's Law (`L = λ · W`), worker threads, sockets, and connection pools fill on both callers and servers.
+3. **Domino collapse:** Callers time out and retry, multiplying traffic 3x–10x. Health checks fail on overloaded hosts, so load balancers remove them and push extra load onto survivors.
+4. **Recovery stampede:** Engineers roll back the fault and restart servers. Waiting callers immediately flood cold caches, pushing latency back to `15s` and restarting the loop.
 
 ### Defense-in-depth placement
 
-No single primitive stops a metastable outage on its own.
-Each layer in a production defense-in-depth architecture breaks one link in the loop:
+No single primitive stops a metastable outage alone.
+Each layer in a defense-in-depth architecture breaks one link in the loop:
 
 | Outage stage | Link to break | Layer responsible | Role of this kit |
 | :--- | :--- | :--- | :--- |
-| **Queue saturation** | Stop one slow dependency from starving all caller workers | **Client Bulkhead** | Built in (`Bulkhead` caps in-flight slots per dependency). |
-| **Retry storm** | Cut caller arrival rate (`λ -> 0`) once dependency fails | **Client Circuit Breaker + Retry Budget** | Built in (`CircuitBreaker` fails fast in `OPEN` state). |
-| **Ambiguous retries** | Prevent duplicate side effects when calls time out | **Idempotency Store + Outbox** | Built in (`IdempotencyStore` caches receipts and detects payload drift). |
-| **Recovery stampede** | Ramp traffic gradually to newly restarted hosts | **Jittered `HALF_OPEN` + Server Slow-Start** | Probe cap built in (`half_open_max_calls`); pair with jitter and LB slow-start in production. |
+| **Queue saturation** | Stop one slow downstream service from starving all worker threads | **Client Bulkhead** | Built in (`Bulkhead` caps in-flight slots per downstream service). |
+| **Retry storm** | Cut caller arrival rate (`λ -> 0`) once failures cross a threshold | **Client Circuit Breaker + Retry Budget** | Built in (`CircuitBreaker` fails fast in `OPEN` state). |
+| **Ambiguous retries** | Prevent duplicate writes when calls time out | **Idempotency Store + Outbox** | Built in (`IdempotencyStore` caches receipts and rejects payload drift). |
+| **Recovery stampede** | Ramp traffic gradually to restarted hosts | **Jittered `HALF_OPEN` + Server Slow-Start** | Probe cap built in (`half_open_max_calls`); pair with jitter and load-balancer slow-start in production. |
 
 ## Why pipeline ordering matters
 
-Each primitive handles a different failure mode, and **the wrapping order is non-negotiable**.
-Place `IdempotencyStore` outermost, `CircuitBreaker` in the middle, and `Bulkhead` closest to the downstream call:
+Each primitive handles a distinct failure mode, so **always keep the wrapping order intact**.
+Wrap `IdempotencyStore` outermost, `CircuitBreaker` in the middle, and `Bulkhead` closest to the downstream service:
 
 ```text
 Caller
@@ -94,20 +95,20 @@ Downstream Service
 
 ### Why this order works
 
-- **Idempotency before Circuit Breaker:** If a prior request succeeded and cached its receipt, a client retry returns `200 OK` from cache even while the circuit is `OPEN`.
-- **Circuit Breaker before Bulkhead:** If the downstream is known to be failing, the breaker rejects immediately without occupying a scarce concurrency slot.
-- **Bulkhead closest to downstream:** Only calls that pass deduplication and health checks consume an in-flight worker slot.
+- **Idempotency Store before Circuit Breaker:** If a prior request cached its receipt, a retry returns `200 OK` from cache even while the Circuit Breaker is `OPEN`.
+- **Circuit Breaker before Bulkhead:** If the Circuit Breaker is `OPEN`, it rejects calls immediately without occupying a Bulkhead slot.
+- **Bulkhead closest to downstream service:** Only calls that pass deduplication and health checks occupy a worker thread slot.
 
 ### Production invariants implemented in code
 
-- **Monotonic clock (`time.monotonic` / Go `time.Now().Sub`):** Cooldowns and Time-To-Live (TTL) windows never freeze or jump when Network Time Protocol (NTP) adjusts wall-clock time.
-- **No `HALF_OPEN` thundering herd:** Both implementations track in-flight trial probes (`_half_open_in_flight` / `halfOpenInFlight`) so only `half_open_max_calls` probes pass when cooldown expires.
-- **Local load shedding does not trip the circuit:** `BulkheadFullError` is excluded from Circuit Breaker failure counting via `is_failure` (`IsFailure` in Go) so your own concurrency cap does not misclassify a healthy downstream as dead.
-- **Safe retry cleanup and payload fingerprinting:** Failed calls delete their `IN_PROGRESS` idempotency claim so retries can succeed later, while reusing a key with a different payload raises `IdempotencyConflictError`.
+- **Monotonic clock (`time.monotonic` / Go `time.Now().Sub`):** Cooldowns and Time-To-Live (TTL) windows never freeze when Network Time Protocol (NTP) adjusts wall time.
+- **No `HALF_OPEN` thundering herd:** Both implementations track in-flight trial probes (`_half_open_in_flight` / `halfOpenInFlight`). Only `half_open_max_calls` probes pass when cooldown expires.
+- **Local load shedding stays separate from downstream crashes:** The `is_failure` (`IsFailure` in Go) hook excludes `BulkheadFullError` from Circuit Breaker failure counts. Local saturation does not misclassify a healthy downstream service as dead.
+- **Safe retry cleanup and payload fingerprinting:** Failed calls delete their `IN_PROGRESS` claim so retries can recover. Reusing an idempotency key with a different payload raises `IdempotencyConflictError`.
 
 ## Visual architecture and outage diagrams
 
-These four diagrams map the request path, Circuit Breaker state transitions, metastable outage loop, and end-to-end replay sequence.
+These four diagrams show the request pipeline, Circuit Breaker state machine, metastable outage loop, and replay sequence.
 
 ### 1. Request pipeline and fallback routing
 
@@ -134,7 +135,7 @@ flowchart TD
 
 ### 2. Circuit Breaker state machine (anti-thundering-herd probe cap)
 
-The breaker transitions between `CLOSED`, `OPEN`, and `HALF_OPEN`, capping concurrent trial probes during recovery.
+The Circuit Breaker transitions between `CLOSED`, `OPEN`, and `HALF_OPEN`, capping concurrent trial probes during recovery.
 
 ```mermaid
 stateDiagram-v2
@@ -150,7 +151,7 @@ stateDiagram-v2
 
 ### 3. Why real outages spiral (metastable failure) and where each layer breaks the loop
 
-This loop shows how a single latency spike escalates into a recovery stampede and which control breaks each link.
+This loop shows how a single latency spike escalates into a recovery stampede and which layer breaks each link.
 
 ```mermaid
 flowchart LR
@@ -167,7 +168,7 @@ flowchart LR
 
 ### 4. Sequence: why Idempotency wraps outside the Circuit Breaker
 
-This sequence proves that retrying an already-committed key returns a cached `200 OK` even after the circuit trips to `OPEN`.
+This sequence proves that retrying a committed key returns a cached `200 OK` even after the Circuit Breaker trips to `OPEN`.
 
 ```mermaid
 sequenceDiagram
@@ -201,73 +202,88 @@ sequenceDiagram
 
 ## Interactive HTML demo (`demo.html`)
 
-Run the visual learning lab either standalone in your browser or backed by the live Python or Go engine.
-When a local backend server runs on port `8765`, `demo.html` detects it automatically and routes every click and 5x burst to the real implementation.
+Run `demo.html` standalone in your browser or connect it to the live Python or Go server.
+If a backend listens on port `8765`, `demo.html` detects it automatically and routes every request there.
 
 ### Option A: Zero-setup browser mode
 
 Open `demo.html` directly from your file manager or terminal:
+
 ```bash
 xdg-open snippets/architecture/resilience-kit/demo.html
 ```
-Standalone mode runs an identical commented JavaScript mirror inside the page.
 
-### Option B: Live multi-threaded Python engine
+Standalone mode runs an identical JavaScript implementation inside the page.
+
+### Option B: Live Python engine
 
 Prerequisites: Python 3.12+.
 
-```bash
-cd snippets/architecture/resilience-kit
-python3 demo_server.py
-# Open http://127.0.0.1:8765 in your browser
-```
+1. Start the Python demo server:
+   ```bash
+   cd snippets/architecture/resilience-kit
+   python3 demo_server.py
+   ```
+2. Open `http://127.0.0.1:8765` in your browser and confirm the top badge shows **Live Python Engine**.
 
-### Option C: Live concurrent Go engine
+### Option C: Live Go engine
 
 Prerequisites: Go 1.24+.
 
-```bash
-cd snippets/architecture/resilience-kit/go
-go run ./cmd/demo
-# Open http://127.0.0.1:8765 in your browser
-```
+1. Start the Go demo server:
+   ```bash
+   cd snippets/architecture/resilience-kit/go
+   go run ./cmd/demo
+   ```
+2. Open `http://127.0.0.1:8765` in your browser and confirm the top badge shows **Live Go Engine**.
 
 ### Guided one-click scenarios
 
-Use the four scenario buttons inside `demo.html` to observe each invariant:
-1. **Trip & Recover Circuit:** Drives `CLOSED -> OPEN -> HALF_OPEN -> CLOSED`.
-2. **Saturate Bulkhead:** Fires 5 concurrent slow calls; 2 acquire slots and 3 shed load fast without tripping the circuit.
-3. **Safe Retry & Payload Conflict:** Replays a cached `$50` receipt, then rejects a `$99` payload under the same key.
-4. **Replay While Circuit Is OPEN:** Proves why `IdempotencyStore` wraps outside `CircuitBreaker`.
+Click any of the four scenario buttons in `demo.html` to test an invariant:
+
+- **Trip & Recover Circuit:** Drives `CLOSED -> OPEN -> HALF_OPEN -> CLOSED`.
+- **Saturate Bulkhead:** Sends 5 concurrent slow calls; 2 acquire slots and 3 shed load without tripping the Circuit Breaker.
+- **Safe Retry & Payload Conflict:** Replays a cached `$50` receipt, then rejects a `$99` payload under the same key.
+- **Replay While Circuit Is OPEN:** Proves why `IdempotencyStore` wraps outside `CircuitBreaker`.
 
 ## Run tests and CLI walkthrough
 
-Run the deterministic Python and Go test suites to verify timing, concurrency, and failure invariants without real sleeps.
+Both test suites use fake clocks and thread barriers so every test finishes in milliseconds without real sleeps.
 
 ### Python
 
 Prerequisites: Python 3.12+.
 
-```bash
-cd snippets/architecture/resilience-kit
-python3 -m unittest test_resilience.py -v
-python3 resilience.py
-```
+1. Run the 10 unit and concurrency tests:
+   ```bash
+   cd snippets/architecture/resilience-kit
+   python3 -m unittest test_resilience.py -v
+   ```
+   Expected result: `Ran 10 tests` with `OK`.
+2. Run the Command-Line Interface (CLI) walkthrough:
+   ```bash
+   python3 resilience.py
+   ```
 
 ### Go
 
 Prerequisites: Go 1.24+ (and optional `golangci-lint`).
 
-```bash
-cd snippets/architecture/resilience-kit/go
-go vet ./...
-go test -v ./...
-golangci-lint run ./...
-```
+1. Run static checks and the 10 Go unit and goroutine tests:
+   ```bash
+   cd snippets/architecture/resilience-kit/go
+   go vet ./...
+   go test -v ./...
+   ```
+   Expected result: all 10 `Test*` functions report `PASS`.
+2. Run the optional linter:
+   ```bash
+   golangci-lint run ./...
+   ```
 
 ## Python vs. Go idioms
 
-Both implementations share identical semantics while using each language's native concurrency primitives.
+Both implementations enforce the same invariants using each language's native concurrency primitives.
 
 | Concept | Python (`resilience.py`) | Go (`go/resilience.go`) |
 | :--- | :--- | :--- |
@@ -276,6 +292,17 @@ Both implementations share identical semantics while using each language's nativ
 | Cancellation | Optional `acquire_timeout` | Native `context.Context` + `time.NewTimer` |
 | Error branching | Custom exception hierarchy | Sentinel + typed errors (`errors.Is` / `errors.As`) |
 | Type safety | `Generic[T]` | Go generics (`Execute[T any]`, `DoIdempotent[T any]`) |
+
+## Key learnings
+
+Building both implementations and mapping them to real outages highlights six core lessons:
+
+- **Order determines correctness:** Wrapping `IdempotencyStore` outside `CircuitBreaker` keeps safe retries succeeding during an outage. Wrapping `CircuitBreaker` outside `Bulkhead` prevents known failures from consuming worker slots.
+- **Local load shedding is not a downstream outage:** If `BulkheadFullError` increments Circuit Breaker failures, high traffic against a healthy downstream service falsely trips the Circuit Breaker. Exclude local rejections explicitly.
+- **Recovery needs its own guardrails:** Without a `HALF_OPEN` probe cap and per-host jitter, waiting callers create a recovery stampede that re-crashes freshly restarted hosts.
+- **Clocks and cleanup hide subtle bugs:** Wall clocks jump under NTP, so cooldowns and TTLs require monotonic clocks. Idempotency stores must delete `IN_PROGRESS` claims on failure so callers can safely retry.
+- **Test concurrency deterministically:** Injecting a fake clock and synchronization barriers lets you test `OPEN -> HALF_OPEN` transitions and Bulkhead saturation without flaky sleeps.
+- **Client primitives are one layer of defense:** Production resilience pairs this kit with shared idempotency storage, retry budgets, fallback/outbox queues, and server-side slow-start.
 
 ## Files
 
