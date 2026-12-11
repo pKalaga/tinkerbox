@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mini-Redis KV Store — Interactive TTL & WAL Crash Recovery Lab</title>
+<style>
+  :root {
+    --bg: #1a1b26;
+    --surface: #24283b;
+    --surface-2: #1f2335;
+    --border: #3b4261;
+    --text: #c0caf5;
+    --muted: #787c99;
+    --accent: #7aa2f7;
+    --green: #9ece6a;
+    --yellow: #e0af68;
+    --red: #f7768e;
+    --purple: #bb9af7;
+    --cyan: #7dcfff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 20px;
+  }
+  .container { max-width: 1320px; margin: 0 auto; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  h1 { font-size: 1.35rem; color: #fff; font-weight: 700; }
+  .subtitle { font-size: 0.88rem; color: var(--muted); }
+  .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .badge {
+    font-family: var(--mono); font-size: 0.75rem; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface);
+  }
+  .badge.live { border-color: var(--green); color: var(--green); }
+  .badge.sim { border-color: var(--cyan); color: var(--cyan); }
+  .badge.running { border-color: var(--green); color: var(--green); font-weight: 700; }
+  .badge.crashed { border-color: var(--red); color: var(--red); background: rgba(247,118,142,0.12); font-weight: 700; }
+
+  .kpis {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 10px; margin-bottom: 16px;
+  }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .kpi-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .kpi-val { font-family: var(--mono); font-size: 1.25rem; font-weight: 700; color: #fff; margin-top: 3px; }
+  .kpi-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+
+  .toolbar {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  .toolbar-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .divider { width: 1px; height: 24px; background: var(--border); margin: 0 4px; }
+  button, select {
+    font-family: inherit; font-size: 0.82rem; font-weight: 600;
+    padding: 7px 12px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); cursor: pointer; transition: 0.12s;
+  }
+  button:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: rgba(122,162,247,0.18); border-color: var(--accent); color: #fff; }
+  button.warn { background: rgba(224,175,104,0.14); border-color: var(--yellow); color: var(--yellow); }
+  button.danger { background: rgba(247,118,142,0.16); border-color: var(--red); color: var(--red); }
+  button.success { background: rgba(158,206,106,0.16); border-color: var(--green); color: var(--green); }
+  button.purple { background: rgba(187,154,247,0.16); border-color: var(--purple); color: var(--purple); }
+
+  .banner {
+    display: none; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px;
+    font-family: var(--mono); font-size: 0.82rem; border: 1px solid var(--border);
+  }
+  .banner.show { display: block; }
+  .banner.info { background: rgba(122,162,247,0.12); border-color: var(--accent); color: var(--text); }
+  .banner.ok { background: rgba(158,206,106,0.12); border-color: var(--green); color: var(--green); }
+  .banner.err { background: rgba(247,118,142,0.14); border-color: var(--red); color: var(--red); }
+
+  .console-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 16px;
+  }
+  .console-form { display: flex; gap: 8px; margin-bottom: 8px; }
+  .console-form input {
+    flex: 1; font-family: var(--mono); font-size: 0.88rem; padding: 8px 12px;
+    background: var(--bg); color: #fff; border: 1px solid var(--border); border-radius: 7px;
+  }
+  .console-form input:focus { outline: none; border-color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chip {
+    font-family: var(--mono); font-size: 0.74rem; padding: 3px 8px; border-radius: 5px;
+    background: var(--bg); border: 1px solid var(--border); color: var(--cyan); cursor: pointer;
+  }
+  .chip:hover { border-color: var(--cyan); }
+  .transcript {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 7px;
+    padding: 8px 10px; max-height: 115px; overflow-y: auto;
+    font-family: var(--mono); font-size: 0.78rem;
+  }
+  .transcript-line { margin-bottom: 3px; white-space: pre-wrap; }
+  .t-cmd { color: var(--accent); }
+  .t-ok { color: var(--green); }
+  .t-err { color: var(--red); }
+
+  .grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; display: flex; flex-direction: column; min-height: 410px;
+  }
+  .panel-head {
+    padding: 11px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .panel-title { font-weight: 700; font-size: 0.92rem; color: #fff; }
+  .panel-meta { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+  .panel-body { padding: 12px 14px; overflow-y: auto; max-height: 480px; flex: 1; }
+
+  .kv-row {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 11px; margin-bottom: 8px;
+  }
+  .kv-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-family: var(--mono); font-size: 0.84rem; }
+  .kv-key { color: var(--cyan); font-weight: 700; }
+  .kv-val { color: #fff; word-break: break-all; }
+  .kv-ttl { font-size: 0.75rem; color: var(--yellow); }
+  .kv-ttl.persist { color: var(--muted); }
+  .ttl-bar-wrap { height: 4px; background: var(--surface); border-radius: 4px; margin-top: 6px; overflow: hidden; }
+  .ttl-bar { height: 100%; background: linear-gradient(90deg, var(--yellow), var(--green)); transition: width 0.2s linear; }
+
+  .wal-header-pill {
+    font-family: var(--mono); font-size: 0.75rem; padding: 6px 10px; border-radius: 6px;
+    background: rgba(122,162,247,0.12); border: 1px solid var(--accent); color: var(--accent);
+    margin-bottom: 10px; display: flex; justify-content: space-between;
+  }
+  .frame-card {
+    background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--green);
+    border-radius: 7px; padding: 8px 10px; margin-bottom: 8px; font-family: var(--mono); font-size: 0.77rem;
+  }
+  .frame-card.op-DEL { border-left-color: var(--yellow); }
+  .frame-card.op-EXPIRE { border-left-color: var(--purple); }
+  .frame-card.op-FLUSH { border-left-color: var(--cyan); }
+  .frame-card.invalid { border-left-color: var(--red); border-color: rgba(247,118,142,0.55); background: rgba(247,118,142,0.08); }
+  .frame-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .op-tag { padding: 1px 6px; border-radius: 4px; font-weight: 700; background: var(--surface); color: #fff; }
+  .frame-hex { color: var(--muted); font-size: 0.72rem; word-break: break-all; margin-top: 4px; }
+  .frame-err { color: var(--red); font-weight: 600; margin-top: 4px; }
+  .empty-state { color: var(--muted); text-align: center; padding: 48px 16px; font-size: 0.88rem; }
+  .crashed-state {
+    color: var(--red); text-align: center; padding: 48px 16px;
+    border: 1px dashed rgba(247,118,142,0.45); border-radius: 8px; background: rgba(247,118,142,0.06);
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Mini-Redis KV Store — TTL &amp; WAL Crash Recovery Lab</h1>
+      <div class="subtitle">Single-Writer Actor · Binary CRC32 WAL (<code>MREDWAL\x01</code>) · Hybrid TTL · Torn-Tail Repair · Atomic Compaction</div>
+    </div>
+    <div class="badges">
+      <span id="modeBadge" class="badge sim">Detecting engine...</span>
+      <span id="statusBadge" class="badge running">RUNNING</span>
+    </div>
+  </header>
+
+  <section class="kpis">
+    <div class="kpi"><div class="kpi-label">Live Keys (RAM)</div><div id="kpiKeys" class="kpi-val">0</div><div id="kpiExpiring" class="kpi-sub">0 with TTL</div></div>
+    <div class="kpi"><div class="kpi-label">WAL On Disk</div><div id="kpiWalBytes" class="kpi-val">8 B</div><div id="kpiWalFrames" class="kpi-sub">0 frames</div></div>
+    <div class="kpi"><div class="kpi-label">TTL Expirations</div><div id="kpiExpired" class="kpi-val">0</div><div id="kpiExpSplit" class="kpi-sub">0 passive / 0 active</div></div>
+    <div class="kpi"><div class="kpi-label">Compactions</div><div id="kpiCompacts" class="kpi-val">0</div><div id="kpiPolicy" class="kpi-sub">fsync: always</div></div>
+    <div class="kpi"><div class="kpi-label">Last Recovery</div><div id="kpiRecovery" class="kpi-val">Clean</div><div id="kpiRecoverySub" class="kpi-sub">0 replayed</div></div>
+  </section>
+
+  <section class="toolbar">
+    <div class="toolbar-group">
+      <button class="primary" onclick="seedWorkload()">Seed Workload (Bloat WAL)</button>
+      <button class="purple" onclick="compactWAL()">Atomic Compact WAL</button>
+    </div>
+    <div class="divider"></div>
+    <div class="toolbar-group">
+      <button class="warn" onclick="triggerCrash(false, false)">Crash (SIGKILL)</button>
+      <button class="danger" onclick="triggerCrash(true, false)">Crash + Torn Tail</button>
+      <button class="danger" onclick="triggerCrash(false, true)">Crash + Mid-Log Bit-Rot</button>
+      <button class="success" onclick="recoverWAL()">Recover from WAL</button>
+    </div>
+    <div class="divider"></div>
+    <div class="toolbar-group">
+      <label for="fsyncSelect" style="font-size:0.78rem;color:var(--muted);">fsync:</label>
+      <select id="fsyncSelect" onchange="changePolicy(this.value)">
+        <option value="always">always</option>
+        <option value="everysec">everysec</option>
+        <option value="no">no</option>
+      </select>
+      <button onclick="resetAll()">Reset Fresh WAL</button>
+    </div>
+  </section>
+
+  <div id="banner" class="banner"></div>
+
+  <section class="console-box">
+    <form class="console-form" onsubmit="runCommand(event)">
+      <input id="cmdInput" type="text" placeholder="Type Redis command, e.g. SET session:42 alice EX 20" autocomplete="off" />
+      <button type="submit" class="primary">Run</button>
+    </form>
+    <div class="chips">
+      <span class="chip" onclick="quickCmd('SET user:1 alice')">SET user:1 alice</span>
+      <span class="chip" onclick="quickCmd('SET session:99 token-xyz EX 15')">SET session:99 token-xyz EX 15</span>
+      <span class="chip" onclick="quickCmd('GET session:99')">GET session:99</span>
+      <span class="chip" onclick="quickCmd('TTL session:99')">TTL session:99</span>
+      <span class="chip" onclick="quickCmd('DEL user:1')">DEL user:1</span>
+      <span class="chip" onclick="quickCmd('KEYS *')">KEYS *</span>
+      <span class="chip" onclick="quickCmd('COMPACT')">COMPACT</span>
+      <span class="chip" onclick="quickCmd('INFO')">INFO</span>
+    </div>
+    <div id="transcript" class="transcript"></div>
+  </section>
+
+  <section class="grid">
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">In-Memory Hash Table (Volatile RAM)</span>
+        <span id="ramMeta" class="panel-meta">0 live entries</span>
+      </div>
+      <div id="ramBody" class="panel-body"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Binary WAL on Disk (<code>wal.log</code>)</span>
+        <span id="walMeta" class="panel-meta">8 bytes</span>
+      </div>
+      <div id="walBody" class="panel-body"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+// ============================================================================
+// Dual-mode controller:
+//  - Connects automatically to Live Go HTTP server (`go run ./cmd/demo`) if available.
+//  - Falls back to an identical Standalone Browser JS engine implementing the exact
+//    same CRC32 IEEE binary WAL format (`MREDWAL\x01`), torn-tail truncation,
+//    mid-log ErrCorruptWAL detection, hybrid TTL, and atomic compaction.
+// ============================================================================
+
+let liveMode = false;
+let lastState = null;
+
+// --- Standard IEEE CRC32 table (matches Go hash/crc32 & Python zlib.crc32) ---
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function toHex(bytes, maxLen = 28) {
+  const slice = bytes.slice(0, maxLen);
+  const s = Array.from(slice).map(b => b.toString(16).padStart(2, '0')).join('');
+  return bytes.length > maxLen ? s + '...' : s;
+}
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+// --- Standalone JS Mirror Engine ---
+class SimEngine {
+  constructor() {
+    this.reset();
+  }
+  reset() {
+    this.status = 'running';
+    this.fsyncPolicy = 'always';
+    this.data = new Map(); // key -> { value, expireAtMs }
+    this.walBytes = new Uint8Array([77, 82, 69, 68, 87, 65, 76, 1]); // "MREDWAL\x01"
+    this.stats = {
+      commands_total: 0, hits: 0, misses: 0, expired_passive: 0, expired_active: 0, compactions: 0
+    };
+    this.lastRecovery = {
+      records_replayed: 0, expired_skipped: 0, torn_tail_repaired: false, truncated_bytes: 0, valid_bytes: 8
+    };
+    this.lastError = '';
+  }
+  encodeFrame(op, expireAtMs, key, valStr) {
+    const kb = enc.encode(key);
+    const vb = enc.encode(valStr);
+    const body = new Uint8Array(17 + kb.length + vb.length);
+    const dv = new DataView(body.buffer);
+    dv.setUint8(0, op);
+    dv.setBigInt64(1, BigInt(expireAtMs), false);
+    dv.setUint32(9, kb.length, false);
+    dv.setUint32(13, vb.length, false);
+    body.set(kb, 17);
+    body.set(vb, 17 + kb.length);
+    const sum = crc32(body);
+    const frame = new Uint8Array(8 + body.length);
+    const fdv = new DataView(frame.buffer);
+    fdv.setUint32(0, 4 + body.length, false);
+    fdv.setUint32(4, sum, false);
+    frame.set(body, 8);
+    return frame;
+  }
+  appendBytes(chunk) {
+    const merged = new Uint8Array(this.walBytes.length + chunk.length);
+    merged.set(this.walBytes, 0);
+    merged.set(chunk, this.walBytes.length);
+    this.walBytes = merged;
+  }
+  appendRecord(op, expireAtMs, key, valStr = '') {
+    this.appendBytes(this.encodeFrame(op, expireAtMs, key, valStr));
+  }
+  activeExpire() {
+    if (this.status !== 'running') return;
+    const now = Date.now();
+    for (const [k, ent] of Array.from(this.data.entries())) {
+      if (ent.expireAtMs > 0 && now >= ent.expireAtMs) {
+        this.data.delete(k);
+        this.stats.expired_active++;
+        this.appendRecord(2, 0, k, '');
+      }
+    }
+  }
+  getLive(k) {
+    const ent = this.data.get(k);
+    if (!ent) return null;
+    if (ent.expireAtMs > 0 && Date.now() >= ent.expireAtMs) {
+      this.data.delete(k);
+      this.stats.expired_passive++;
+      this.appendRecord(2, 0, k, '');
+      return null;
+    }
+    return ent;
+  }
+  exec(line) {
+    if (this.status !== 'running') {
+      return { error: 'Engine is crashed (in-memory state lost). Click Recover from WAL first.' };
+    }
+    const parts = line.trim().match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+    const args = parts.map(p => p.replace(/^"|"$/g, ''));
+    if (!args.length) return { error: 'empty command' };
+    this.stats.commands_total++;
+    const cmd = args[0].toUpperCase();
+    const now = Date.now();
+
+    if (cmd === 'PING') return { reply: args[1] || 'PONG' };
+    if (cmd === 'SET') {
+      if (args.length !== 3 && args.length !== 5) return { reply: 'ERR wrong number of arguments for set' };
+      let exp = 0;
+      if (args.length === 5) {
+        const opt = args[3].toUpperCase();
+        const n = parseInt(args[4], 10);
+        if (!Number.isFinite(n) || n <= 0) return { reply: 'ERR invalid expire time' };
+        if (opt === 'EX') exp = now + n * 1000;
+        else if (opt === 'PX') exp = now + n;
+        else return { reply: 'ERR syntax error' };
+      }
+      this.appendRecord(1, exp, args[1], args[2]);
+      this.data.set(args[1], { value: args[2], expireAtMs: exp });
+      return { reply: 'OK' };
+    }
+    if (cmd === 'GET') {
+      const ent = this.getLive(args[1]);
+      if (!ent) { this.stats.misses++; return { reply: '(nil)' }; }
+      this.stats.hits++;
+      return { reply: ent.value };
+    }
+    if (cmd === 'DEL') {
+      let n = 0;
+      for (const k of args.slice(1)) {
+        if (this.data.has(k)) {
+          const ent = this.data.get(k);
+          this.appendRecord(2, 0, k, '');
+          this.data.delete(k);
+          if (!(ent.expireAtMs > 0 && now >= ent.expireAtMs)) n++;
+        }
+      }
+      return { reply: `(integer) ${n}` };
+    }
+    if (cmd === 'EXPIRE') {
+      const ent = this.getLive(args[1]);
+      const sec = parseInt(args[2], 10);
+      if (!ent) return { reply: '(integer) 0' };
+      if (sec <= 0) {
+        this.appendRecord(2, 0, args[1], '');
+        this.data.delete(args[1]);
+        return { reply: '(integer) 1' };
+      }
+      ent.expireAtMs = now + sec * 1000;
+      this.appendRecord(3, ent.expireAtMs, args[1], '');
+      return { reply: '(integer) 1' };
+    }
+    if (cmd === 'TTL' || cmd === 'PTTL') {
+      const ent = this.getLive(args[1]);
+      if (!ent) return { reply: '(integer) -2' };
+      if (ent.expireAtMs === 0) return { reply: '(integer) -1' };
+      const ms = Math.max(0, ent.expireAtMs - now);
+      return { reply: `(integer) ${cmd === 'PTTL' ? ms : Math.ceil(ms / 1000)}` };
+    }
+    if (cmd === 'KEYS') {
+      const ks = [];
+      for (const k of Array.from(this.data.keys())) if (this.getLive(k)) ks.push(k);
+      ks.sort();
+      return { reply: ks.length ? `[${ks.join(', ')}]` : '(empty array)' };
+    }
+    if (cmd === 'FLUSHDB') {
+      this.appendRecord(4, 0, '', '');
+      this.data.clear();
+      return { reply: 'OK' };
+    }
+    if (cmd === 'COMPACT' || cmd === 'BGREWRITEAOF') {
+      const res = this.compact();
+      return { reply: `COMPACTED keys=${res.keys_written} bytes=${res.old_bytes}->${res.new_bytes}` };
+    }
+    if (cmd === 'INFO') {
+      return { reply: `keys:${this.data.size} wal_bytes:${this.walBytes.length} fsync:${this.fsyncPolicy} compactions:${this.stats.compactions}` };
+    }
+    return { reply: `ERR unknown command '${cmd}'` };
+  }
+  crash(tornTail, corruptMid) {
+    this.data.clear();
+    this.status = 'crashed';
+    if (tornTail) {
+      this.appendBytes(new Uint8Array([0, 0, 0, 42, 0xde, 0xad, 0xbe, 0xef, 1, 0, 0]));
+    }
+    if (corruptMid && this.walBytes.length > 25) {
+      this.walBytes[20] ^= 0xff;
+    }
+  }
+  recover() {
+    const frames = this.inspectWAL();
+    const total = this.walBytes.length;
+    const newData = new Map();
+    const now = Date.now();
+    let replayed = 0, expiredSkipped = 0, torn = false, truncated = 0, validOffset = 8;
+
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      const isLast = (i === frames.length - 1);
+      if (!f.valid) {
+        const endPos = f.offset + 4 + f.length;
+        if (isLast && (f.error.startsWith('torn') || f.error.startsWith('truncated') || endPos >= total)) {
+          truncated = total - f.offset;
+          this.walBytes = this.walBytes.slice(0, f.offset);
+          torn = true;
+          validOffset = f.offset;
+          break;
+        }
+        this.lastError = `miniredis: corrupt WAL record detected before end of file (${f.error} at offset ${f.offset})`;
+        return { error: this.lastError };
+      }
+      if (f.op === 'SET') {
+        if (f.expire_at_ms > 0 && now >= f.expire_at_ms) { newData.delete(f.key); expiredSkipped++; }
+        else newData.set(f.key, { value: f.value, expireAtMs: f.expire_at_ms });
+      } else if (f.op === 'DEL') {
+        newData.delete(f.key);
+      } else if (f.op === 'EXPIRE') {
+        if (newData.has(f.key)) {
+          if (f.expire_at_ms > 0 && now >= f.expire_at_ms) { newData.delete(f.key); expiredSkipped++; }
+          else newData.get(f.key).expireAtMs = f.expire_at_ms;
+        }
+      } else if (f.op === 'FLUSH') {
+        newData.clear();
+      }
+      replayed++;
+      validOffset = f.offset + 4 + f.length;
+    }
+
+    this.data = newData;
+    this.status = 'running';
+    this.lastError = '';
+    this.lastRecovery = {
+      records_replayed: replayed,
+      expired_skipped: expiredSkipped,
+      torn_tail_repaired: torn,
+      truncated_bytes: truncated,
+      valid_bytes: validOffset
+    };
+    return { recovery: this.lastRecovery };
+  }
+  compact() {
+    const oldBytes = this.walBytes.length;
+    const chunks = [new Uint8Array([77, 82, 69, 68, 87, 65, 76, 1])];
+    let written = 0;
+    const now = Date.now();
+    for (const k of Array.from(this.data.keys()).sort()) {
+      const ent = this.data.get(k);
+      if (ent.expireAtMs > 0 && now >= ent.expireAtMs) {
+        this.data.delete(k);
+        continue;
+      }
+      chunks.push(this.encodeFrame(1, ent.expireAtMs, k, ent.value));
+      written++;
+    }
+    const totalLen = chunks.reduce((a, b) => a + b.length, 0);
+    const out = new Uint8Array(totalLen);
+    let pos = 0;
+    for (const c of chunks) { out.set(c, pos); pos += c.length; }
+    this.walBytes = out;
+    this.stats.compactions++;
+    return { keys_written: written, delta_records: 0, old_bytes: oldBytes, new_bytes: out.length };
+  }
+  inspectWAL() {
+    const d = this.walBytes;
+    const frames = [];
+    const opNames = { 1: 'SET', 2: 'DEL', 3: 'EXPIRE', 4: 'FLUSH' };
+    let off = 8;
+    while (off < d.length) {
+      const rem = d.length - off;
+      if (rem < 4) {
+        frames.push({ offset: off, length: rem, hex_preview: toHex(d.slice(off)), valid: false, error: `truncated frame length (${rem}B)` });
+        break;
+      }
+      const dv = new DataView(d.buffer, d.byteOffset + off);
+      const flen = dv.getUint32(0, false);
+      if (flen < 21 || 4 + flen > rem) {
+        frames.push({ offset: off, length: flen, hex_preview: toHex(d.slice(off)), valid: false, error: `torn frame: declares ${flen}B, only ${rem - 4}B remain` });
+        break;
+      }
+      const raw = d.slice(off, off + 4 + flen);
+      const rdv = new DataView(raw.buffer, raw.byteOffset);
+      const storedCrc = rdv.getUint32(4, false);
+      const body = raw.slice(8);
+      const actualCrc = crc32(body);
+      const fi = {
+        offset: off, length: flen, crc32: '0x' + storedCrc.toString(16).padStart(8, '0'),
+        hex_preview: toHex(raw), valid: storedCrc === actualCrc
+      };
+      if (!fi.valid) {
+        fi.error = `CRC32 mismatch (stored=0x${storedCrc.toString(16).padStart(8,'0')} computed=0x${actualCrc.toString(16).padStart(8,'0')})`;
+      } else {
+        const bdv = new DataView(body.buffer, body.byteOffset);
+        const op = bdv.getUint8(0);
+        const exp = Number(bdv.getBigInt64(1, false));
+        const klen = bdv.getUint32(9, false);
+        const vlen = bdv.getUint32(13, false);
+        fi.op = opNames[op] || `OP(${op})`;
+        fi.expire_at_ms = exp;
+        fi.key = dec.decode(body.slice(17, 17 + klen));
+        fi.value = dec.decode(body.slice(17 + klen, 17 + klen + vlen));
+      }
+      frames.push(fi);
+      off += 4 + flen;
+    }
+    return frames;
+  }
+  getState() {
+    this.activeExpire();
+    const now = Date.now();
+    const entries = [];
+    for (const k of Array.from(this.data.keys()).sort()) {
+      const ent = this.data.get(k);
+      entries.push({
+        key: k, value: ent.value, expire_at_ms: ent.expireAtMs,
+        ttl_ms: ent.expireAtMs > 0 ? Math.max(0, ent.expireAtMs - now) : -1
+      });
+    }
+    return {
+      mode: 'browser-sim',
+      status: this.status,
+      fsync_policy: this.fsyncPolicy,
+      wal_bytes: this.walBytes.length,
+      wal_frames: this.inspectWAL(),
+      last_recovery: this.lastRecovery,
+      last_error: this.lastError,
+      entries: this.status === 'running' ? entries : [],
+      stats: this.status === 'running' ? {
+        ...this.stats,
+        keys: entries.length,
+        expiring_keys: entries.filter(e => e.expire_at_ms > 0).length,
+        wal_size_bytes: this.walBytes.length
+      } : null
+    };
+  }
+}
+
+const sim = new SimEngine();
+
+function showBanner(msg, kind = 'info') {
+  const b = document.getElementById('banner');
+  b.textContent = msg;
+  b.className = `banner show ${kind}`;
+}
+
+function logTranscript(cmd, reply, isErr = false) {
+  const t = document.getElementById('transcript');
+  const div = document.createElement('div');
+  div.className = 'transcript-line';
+  div.innerHTML = `<span class="t-cmd">&gt; ${escapeHtml(cmd)}</span>  <span class="${isErr ? 't-err' : 't-ok'}">${escapeHtml(reply)}</span>`;
+  t.appendChild(div);
+  t.scrollTop = t.scrollHeight;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function api(path, body = null) {
+  const opts = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  return { ok: res.ok, data };
+}
+
+function render(state) {
+  lastState = state;
+  const mb = document.getElementById('modeBadge');
+  mb.textContent = liveMode ? 'Live Go Engine (Disk WAL)' : 'Standalone Browser Engine (CRC32 WAL)';
+  mb.className = `badge ${liveMode ? 'live' : 'sim'}`;
+
+  const sb = document.getElementById('statusBadge');
+  const crashed = state.status === 'crashed';
+  sb.textContent = crashed ? 'CRASHED (RAM LOST)' : 'RUNNING';
+  sb.className = `badge ${crashed ? 'crashed' : 'running'}`;
+
+  document.getElementById('fsyncSelect').value = state.fsync_policy || 'always';
+
+  const st = state.stats || { keys: 0, expiring_keys: 0, expired_passive: 0, expired_active: 0, compactions: 0 };
+  document.getElementById('kpiKeys').textContent = crashed ? '0 (WIPED)' : st.keys;
+  document.getElementById('kpiExpiring').textContent = `${st.expiring_keys} with TTL`;
+  document.getElementById('kpiWalBytes').textContent = `${state.wal_bytes} B`;
+  document.getElementById('kpiWalFrames').textContent = `${(state.wal_frames || []).length} frames`;
+  document.getElementById('kpiExpired').textContent = (st.expired_passive || 0) + (st.expired_active || 0);
+  document.getElementById('kpiExpSplit').textContent = `${st.expired_passive || 0} passive / ${st.expired_active || 0} active`;
+  document.getElementById('kpiCompacts').textContent = st.compactions || 0;
+  document.getElementById('kpiPolicy').textContent = `fsync: ${state.fsync_policy}`;
+
+  const rec = state.last_recovery;
+  if (state.last_error) {
+    document.getElementById('kpiRecovery').textContent = 'REJECTED';
+    document.getElementById('kpiRecoverySub').textContent = 'ErrCorruptWAL';
+  } else if (rec) {
+    document.getElementById('kpiRecovery').textContent = rec.torn_tail_repaired ? 'Repaired Tail' : 'Clean';
+    document.getElementById('kpiRecoverySub').textContent =
+      `${rec.records_replayed} replayed` + (rec.truncated_bytes ? `, -${rec.truncated_bytes}B tail` : '');
+  }
+
+  // Render RAM pane
+  const ramBody = document.getElementById('ramBody');
+  document.getElementById('ramMeta').textContent = crashed ? 'PROCESS DEAD' : `${state.entries.length} live entries`;
+  if (crashed) {
+    ramBody.innerHTML = `<div class="crashed-state"><strong>SIGKILL — In-Memory Hash Table Wiped</strong><br/><br/>All volatile RAM state is gone, while <code>wal.log</code> remains intact on disk.<br/>Click <strong>Recover from WAL</strong> to replay valid CRC32 frames.</div>`;
+  } else if (!state.entries.length) {
+    ramBody.innerHTML = `<div class="empty-state">No keys in RAM yet.<br/>Click <strong>Seed Workload</strong> or run <code>SET k v EX 20</code> in the console.</div>`;
+  } else {
+    ramBody.innerHTML = state.entries.map(e => {
+      const hasTTL = e.ttl_ms >= 0;
+      const pct = hasTTL ? Math.min(100, Math.max(2, (e.ttl_ms / 30000) * 100)) : 100;
+      const ttlText = hasTTL ? `TTL ${(e.ttl_ms / 1000).toFixed(1)}s` : 'persistent';
+      return `<div class="kv-row">
+        <div class="kv-top">
+          <span><span class="kv-key">${escapeHtml(e.key)}</span> = <span class="kv-val">${escapeHtml(e.value)}</span></span>
+          <span class="kv-ttl ${hasTTL ? '' : 'persist'}">${ttlText}</span>
+        </div>
+        ${hasTTL ? `<div class="ttl-bar-wrap"><div class="ttl-bar" style="width:${pct}%"></div></div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  // Render WAL pane
+  const walBody = document.getElementById('walBody');
+  const frames = state.wal_frames || [];
+  document.getElementById('walMeta').textContent = `${state.wal_bytes} bytes · ${frames.length} frame(s)`;
+  let html = `<div class="wal-header-pill"><span>Header @0: MREDWAL\\x01 (8 bytes)</span><span>4d 52 45 44 57 41 4c 01</span></div>`;
+  if (!frames.length) {
+    html += `<div class="empty-state">WAL contains only the 8-byte magic header. Mutations appear here immediately (Write-Ahead).</div>`;
+  } else {
+    html += frames.map((f, idx) => {
+      const cls = f.valid ? `frame-card op-${f.op}` : 'frame-card invalid';
+      const detail = f.valid
+        ? `<span class="op-tag">${escapeHtml(f.op)}</span> <strong>${escapeHtml(f.key || '(all)')}</strong>${f.value ? ' = ' + escapeHtml(f.value) : ''}${f.expire_at_ms ? ` <span style="color:var(--yellow)">exp@${f.expire_at_ms}</span>` : ''}`
+        : `<span class="op-tag" style="background:var(--red);color:#111">CORRUPT</span>`;
+      return `<div class="${cls}">
+        <div class="frame-top">
+          <span>#${idx + 1} @${f.offset} (${f.length + 4}B) ${detail}</span>
+          <span style="color:var(--muted)">${f.crc32 || 'NO-CRC'}</span>
+        </div>
+        <div class="frame-hex">${escapeHtml(f.hex_preview)}</div>
+        ${f.error ? `<div class="frame-err">! ${escapeHtml(f.error)}</div>` : ''}
+      </div>`;
+    }).join('');
+  }
+  walBody.innerHTML = html;
+}
+
+async function refresh() {
+  if (liveMode) {
+    const { data } = await api('/api/state');
+    render(data);
+  } else {
+    render(sim.getState());
+  }
+}
+
+async function runCommand(ev) {
+  ev.preventDefault();
+  const inp = document.getElementById('cmdInput');
+  const cmd = inp.value.trim();
+  if (!cmd) return;
+  inp.value = '';
+  await execOne(cmd);
+}
+
+async function quickCmd(cmd) {
+  await execOne(cmd);
+}
+
+async function execOne(cmd) {
+  if (liveMode) {
+    const { ok, data } = await api('/api/exec', { command: cmd });
+    if (!ok) {
+      logTranscript(cmd, data.error || 'error', true);
+      showBanner(data.error, 'err');
+      if (data.state) render(data.state);
+      return;
+    }
+    logTranscript(cmd, data.reply, data.reply.startsWith('ERR'));
+    render(data.state);
+  } else {
+    const res = sim.exec(cmd);
+    if (res.error) {
+      logTranscript(cmd, res.error, true);
+      showBanner(res.error, 'err');
+    } else {
+      logTranscript(cmd, res.reply, res.reply.startsWith('ERR'));
+    }
+    render(sim.getState());
+  }
+}
+
+async function seedWorkload() {
+  const cmds = [
+    'SET config:theme tokyo-night',
+    'SET counter:hits 1',
+    'SET counter:hits 2',
+    'SET counter:hits 3',
+    'SET counter:hits 4',
+    'SET session:alpha jwt-991a EX 25',
+    'SET otp:login 482910 EX 12',
+    'SET temp:scratch obsolete',
+    'DEL temp:scratch'
+  ];
+  for (const c of cmds) await execOne(c);
+  showBanner('Seeded 9 WAL records (including overwrites, a delete, and 2 TTL keys) so you can inspect compaction & crash recovery.', 'info');
+}
+
+async function triggerCrash(tornTail, corruptMid) {
+  if (liveMode) {
+    const { data } = await api('/api/crash', { torn_tail: tornTail, corrupt_mid: corruptMid });
+    render(data.state);
+  } else {
+    sim.crash(tornTail, corruptMid);
+    render(sim.getState());
+  }
+  if (corruptMid) {
+    showBanner('Simulated SIGKILL + mid-log bit-rot inside frame #1. Click "Recover from WAL" to see fail-fast ErrCorruptWAL protection.', 'err');
+  } else if (tornTail) {
+    showBanner('Simulated SIGKILL + truncated trailing frame on disk. Click "Recover from WAL" to watch safe tail truncation.', 'info');
+  } else {
+    showBanner('Simulated SIGKILL: volatile RAM wiped immediately. Click "Recover from WAL" to replay durable disk frames.', 'info');
+  }
+}
+
+async function recoverWAL() {
+  if (liveMode) {
+    const { ok, data } = await api('/api/recover', {});
+    render(data.state);
+    if (!ok) {
+      showBanner('RECOVERY REJECTED (Fail-Fast Safety): ' + data.error + ' — Click "Reset Fresh WAL" to start clean.', 'err');
+      return;
+    }
+    const r = data.recovery;
+    showBanner(`Recovered cleanly! Replayed ${r.records_replayed} frame(s), skipped ${r.expired_skipped} expired` +
+      (r.torn_tail_repaired ? `, truncated ${r.truncated_bytes}-byte torn tail.` : '.'), 'ok');
+  } else {
+    const res = sim.recover();
+    render(sim.getState());
+    if (res.error) {
+      showBanner('RECOVERY REJECTED (Fail-Fast Safety): ' + res.error + ' — Click "Reset Fresh WAL" to start clean.', 'err');
+      return;
+    }
+    const r = res.recovery;
+    showBanner(`Recovered cleanly! Replayed ${r.records_replayed} frame(s), skipped ${r.expired_skipped} expired` +
+      (r.torn_tail_repaired ? `, truncated ${r.truncated_bytes}-byte torn tail.` : '.'), 'ok');
+  }
+}
+
+async function compactWAL() {
+  if (liveMode) {
+    const { ok, data } = await api('/api/compact', {});
+    if (!ok) { showBanner(data.error, 'err'); return; }
+    const c = data.compact;
+    render(data.state);
+    showBanner(`Atomic WAL Compaction complete: ${c.keys_written} live key(s) rewritten, WAL shrunk ${c.old_bytes}B -> ${c.new_bytes}B.`, 'ok');
+  } else {
+    if (sim.status !== 'running') { showBanner('Engine is crashed; recover first.', 'err'); return; }
+    const c = sim.compact();
+    render(sim.getState());
+    showBanner(`Atomic WAL Compaction complete: ${c.keys_written} live key(s) rewritten, WAL shrunk ${c.old_bytes}B -> ${c.new_bytes}B.`, 'ok');
+  }
+}
+
+async function changePolicy(policy) {
+  if (liveMode) {
+    const { data } = await api('/api/policy', { policy });
+    render(data.state);
+  } else {
+    sim.fsyncPolicy = policy;
+    render(sim.getState());
+  }
+  showBanner(`Switched WAL fsync policy to "${policy}".`, 'info');
+}
+
+async function resetAll() {
+  if (liveMode) {
+    const { data } = await api('/api/reset', {});
+    render(data.state);
+  } else {
+    sim.reset();
+    render(sim.getState());
+  }
+  document.getElementById('transcript').innerHTML = '';
+  showBanner('Reset to a clean empty WAL (8-byte MREDWAL\\x01 header).', 'info');
+}
+
+(async function init() {
+  try {
+    const res = await fetch('/api/state', { signal: AbortSignal.timeout(800) });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.mode === 'live-go') {
+        liveMode = true;
+        render(data);
+      }
+    }
+  } catch (_) {
+    liveMode = false;
+    render(sim.getState());
+  }
+  setInterval(refresh, 750);
+})();
+</script>
+</body>
+</html>
