@@ -11,9 +11,13 @@ while IFS= read -r test_dir; do
 done < <(find "${ROOT_DIR}/snippets" -type f -name "test_*.py" -exec dirname {} \; | sort -u)
 
 if command -v go >/dev/null 2>&1; then
+  GO_TEST_FLAGS=(-v -count=1)
+  if command -v gcc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1; then
+    GO_TEST_FLAGS+=(-race)
+  fi
   while IFS= read -r mod_dir; do
     echo "==> Go tests in ${mod_dir#"${ROOT_DIR}/"}"
-    (cd "$mod_dir" && go test -v ./...)
+    (cd "$mod_dir" && go vet ./... && go test "${GO_TEST_FLAGS[@]}" ./...)
     RAN=$((RAN + 1))
   done < <(find "${ROOT_DIR}/snippets" -type f -name "go.mod" -exec dirname {} \; | sort -u)
 fi

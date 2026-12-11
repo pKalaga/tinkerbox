@@ -1,10 +1,10 @@
 ---
 title: Composable Resilience Kit (Circuit Breaker + Bulkhead + Idempotency)
 category: architecture
-language: Python + HTML
+language: Python + Go + HTML
 date: 2026-12-11
-summary: Heavily commented learning implementation of Circuit Breaker, Bulkhead, and Idempotency Store with deterministic fault-injection tests and an interactive visual HTML lab.
-tags: [architecture, resilience, circuit-breaker, bulkhead, idempotency, python, html-demo]
+summary: Heavily commented Python & Go implementations of Circuit Breaker, Bulkhead, and Idempotency Store with deterministic fault-injection tests and a shared interactive visual HTML lab.
+tags: [architecture, resilience, circuit-breaker, bulkhead, idempotency, python, go, html-demo]
 ---
 
 # Composable Resilience Kit
@@ -54,7 +54,14 @@ cd snippets/architecture/resilience-kit
 python3 demo_server.py
 # Open http://127.0.0.1:8765 in your browser
 ```
-`demo.html` auto-detects `demo_server.py` and executes every button click and 5x burst against the real Python `ResiliencePipeline` in `resilience.py`.
+
+### Option C: Wired to the Live Concurrent Go Engine
+```bash
+cd snippets/architecture/resilience-kit/go
+go run ./cmd/demo
+# Open http://127.0.0.1:8765 in your browser
+```
+`demo.html` auto-detects whichever backend is running (`Live Python Engine` or `Live Go Engine`) and executes every click and 5x burst against the real implementation.
 
 **Try the 4 built-in 1-click scenarios:**
 1. **Trip & Recover Circuit** (`CLOSED → OPEN → HALF_OPEN → CLOSED`)
@@ -64,17 +71,39 @@ python3 demo_server.py
 
 ## Run Tests & CLI Walkthrough
 
+### Python
 ```bash
 cd snippets/architecture/resilience-kit
 python3 -m unittest test_resilience.py -v
 python3 resilience.py
 ```
 
+### Go
+```bash
+cd snippets/architecture/resilience-kit/go
+go vet ./...
+go test -v ./...
+golangci-lint run ./...
+```
+
+## Python vs. Go Idioms Compared
+
+| Concept | Python (`resilience.py`) | Go (`go/resilience.go`) |
+| :--- | :--- | :--- |
+| Monotonic clock | Explicit `time.monotonic` | Built into `time.Now()` (`now.Sub(t)`) |
+| Bulkhead semaphore | `threading.BoundedSemaphore` + `try/finally` | Buffered `chan struct{}` + `select` + `defer` |
+| Cancellation | Optional `acquire_timeout` | Native `context.Context` + `time.NewTimer` |
+| Error branching | Custom exception hierarchy | Sentinel + typed errors (`errors.Is` / `errors.As`) |
+| Type safety | `Generic[T]` | Go generics (`Execute[T any]`, `DoIdempotent[T any]`) |
+
 ## Files
 
 | File | Purpose |
 | :--- | :--- |
-| `resilience.py` | Heavily commented `CircuitBreaker`, `Bulkhead`, `IdempotencyStore`, and `ResiliencePipeline` (stdlib only) |
-| `test_resilience.py` | 10 deterministic unit & concurrency fault-injection tests using `FakeClock` + thread barriers |
-| `demo.html` | Interactive Tokyo Night visual learning lab (standalone or Python-backed) |
-| `demo_server.py` | Optional stdlib `ThreadingHTTPServer` wiring `demo.html` directly to `resilience.py` |
+| `resilience.py` | Heavily commented Python `CircuitBreaker`, `Bulkhead`, `IdempotencyStore`, and `ResiliencePipeline` (stdlib only) |
+| `test_resilience.py` | 10 deterministic Python unit & concurrency fault-injection tests |
+| `go/resilience.go` | Heavily commented Go `CircuitBreaker`, `Bulkhead`, `IdempotencyStore`, and `Pipeline` (stdlib only) |
+| `go/resilience_test.go` | 10 deterministic Go unit & goroutine concurrency tests |
+| `go/cmd/demo/main.go` | Live Go `net/http` server wiring `demo.html` to `go/resilience.go` |
+| `demo.html` | Interactive Tokyo Night visual learning lab (standalone, Python-backed, or Go-backed) |
+| `demo_server.py` | Optional Python `ThreadingHTTPServer` wiring `demo.html` to `resilience.py` |

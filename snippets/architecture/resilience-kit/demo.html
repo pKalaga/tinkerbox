@@ -621,7 +621,7 @@
     <section class="trace-panel">
       <div class="section-label">
         <span>Annotated Request Trace (Newest First)</span>
-        <span>Open <code>resilience.py</code> to compare line-by-line</span>
+        <span>Compare side-by-side: <code>resilience.py</code> &amp; <code>go/resilience.go</code></span>
       </div>
       <div id="trace-list" class="trace-list">
         <div class="trace-item">
@@ -1043,9 +1043,9 @@
     }
 
     /* =========================================================================
-       DUAL-MODE ENGINE ADAPTER (Live Python Server vs. Standalone Browser)
+       DUAL-MODE ENGINE ADAPTER (Live Python / Go Server vs. Standalone Browser)
        ========================================================================= */
-    let usePythonServer = false;
+    let liveEngine = null; // "python" | "go" | null (standalone browser)
     let latestState = getLocalSnapshot();
     let keyCounter = 2;
 
@@ -1055,11 +1055,14 @@
         const resp = await fetch("/api/state", { cache: "no-store" });
         if (resp.ok) {
           const data = await resp.json();
-          if (data.engine === "python") {
-            usePythonServer = true;
+          if (data.engine === "python" || data.engine === "go") {
+            liveEngine = data.engine;
             latestState = data;
             const pill = document.getElementById("engine-pill");
-            pill.textContent = "Mode: Live Python Engine (resilience.py)";
+            pill.textContent =
+              liveEngine === "go"
+                ? "Mode: Live Go Engine (go/resilience.go)"
+                : "Mode: Live Python Engine (resilience.py)";
             pill.className = "pill live";
             renderState(latestState);
           }
@@ -1070,7 +1073,7 @@
     }
 
     async function dispatchCall({ key, mode, amount }) {
-      if (usePythonServer) {
+      if (liveEngine) {
         const resp = await fetch("/api/call", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1090,7 +1093,7 @@
     }
 
     async function resetLab() {
-      if (usePythonServer) {
+      if (liveEngine) {
         const resp = await fetch("/api/reset", { method: "POST" });
         latestState = await resp.json();
       } else {
@@ -1172,7 +1175,7 @@
     }
 
     function renderState(state = null) {
-      const snap = state || (usePythonServer ? latestState : getLocalSnapshot());
+      const snap = state || (liveEngine ? latestState : getLocalSnapshot());
       if (!snap || !snap.circuit_breaker) return;
 
       // 1. Circuit Breaker card
@@ -1337,7 +1340,7 @@
 
     // Smoothly refresh live cooldown countdowns & TTLs every 250ms.
     setInterval(async () => {
-      if (usePythonServer) {
+      if (liveEngine) {
         try {
           const resp = await fetch("/api/state", { cache: "no-store" });
           if (resp.ok) {
