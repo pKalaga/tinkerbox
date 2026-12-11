@@ -119,21 +119,21 @@ Online compaction moves snapshot disk writes off the actor goroutine while captu
 ```mermaid
 sequenceDiagram
     participant Caller as Engine.Compact()
-    participant Actor as Actor Goroutine
+    participant Engine as Actor Goroutine
     participant Disk as POSIX Filesystem
 
-    Caller->>Actor: Phase 1 - cmdCompactStart
-    Actor->>Actor: Copy live non-expired keys and set compacting = true
-    Actor-->>Caller: snapshot []Record
+    Caller->>Engine: Phase 1 - cmdCompactStart
+    Engine->>Engine: Copy live non-expired keys and set compacting = true
+    Engine-->>Caller: snapshot []Record
 
-    Note over Actor: Actor continues serving SET and GET (buffering writes in compactDelta)
+    Note over Engine: Actor continues serving SET and GET (buffering writes in compactDelta)
     Caller->>Disk: Phase 2 - Write wal.log.compact.tmp and fsync(tmp)
 
-    Caller->>Actor: Phase 3 - cmdCompactFinish(tmpFile)
-    Actor->>Disk: Append compactDelta, fsync(tmp), and close
-    Actor->>Disk: os.Rename(tmp, wal.log) and fsync(parentDir)
-    Actor->>Actor: Reopen wal.log and set compacting = false
-    Actor-->>Caller: CompactResult(oldBytes, newBytes)
+    Caller->>Engine: Phase 3 - cmdCompactFinish(tmpFile)
+    Engine->>Disk: Append compactDelta, fsync(tmp), and close
+    Engine->>Disk: os.Rename(tmp, wal.log) and fsync(parentDir)
+    Engine->>Engine: Reopen wal.log and set compacting = false
+    Engine-->>Caller: CompactResult(oldBytes, newBytes)
 ```
 
 ## Measured Go benchmarks
