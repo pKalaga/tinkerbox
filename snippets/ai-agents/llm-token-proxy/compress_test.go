@@ -49,8 +49,7 @@ func TestSanitizeTerminalBytes_ANSI_OSC_ProgressBars_UTF8(t *testing.T) {
 }
 
 func TestSplitLinesBounded_TruncatesGiantLineSafelyUTF8(t *testing.T) {
-	// Exceeds bufio.Scanner's 64 KiB limit with multi-byte UTF-8 characters
-	// to prove our bounded splitter never panics and never corrupts UTF-8.
+	// Exceed bufio.Scanner's default 64 KiB limit with multibyte text.
 	giant := "START_" + strings.Repeat("🚀αβγ", 12000) + "_END"
 	lines, truncated := SplitLinesBounded([]byte(giant+"\nshort line\n"), 256)
 
@@ -81,8 +80,7 @@ func TestEstimateTokens_CodeVsProseCalibration(t *testing.T) {
 	if proseTokens < 10 || proseTokens > 25 {
 		t.Fatalf("unexpected prose token estimate %d for %q", proseTokens, prose)
 	}
-	// Punctuation-dense JSON should cost noticeably more tokens than English
-	// prose of almost identical byte length.
+	// Similar-length JSON needs a larger estimate because it contains more syntax.
 	if codeTokens <= proseTokens {
 		t.Fatalf("expected punctuation-dense code (%d tokens) > English prose (%d tokens)", codeTokens, proseTokens)
 	}
@@ -172,8 +170,7 @@ index 1234567..89abcde 100644
 }
 
 func TestCompress_PriorityBudget_PreservesMiddleFailureAnchor(t *testing.T) {
-	// Place a single compiler error in the exact middle of 200 distinct
-	// low-signal info lines and enforce a tight token budget.
+	// A diagnostic between 200 routine lines must survive this budget.
 	var raw strings.Builder
 	for i := 1; i <= 100; i++ {
 		fmt.Fprintf(&raw, "step-%03d: loading module_%03d configuration\n", i, i)
@@ -186,7 +183,7 @@ func TestCompress_PriorityBudget_PreservesMiddleFailureAnchor(t *testing.T) {
 	res := CompressString(raw.String(), Options{
 		Mode:           ModeGeneric,
 		MaxTokens:      180,
-		DedupThreshold: 1000, // Disable dedup to test pure 3-zone budgeter.
+		DedupThreshold: 1000, // Isolate budgeting from template folding.
 		ContextLines:   1,
 	})
 
@@ -283,10 +280,6 @@ func TestCompressReader_CapsRunawayStream(t *testing.T) {
 		t.Fatalf("expected capture cap notice:\n%s", res.Output)
 	}
 }
-
-// ============================================================================
-// PERFORMANCE BENCHMARKS (RUN WITH: go test -bench=. -benchmem)
-// ============================================================================
 
 func BenchmarkSanitizeTerminalBytes(b *testing.B) {
 	line := "\x1b[33mDownloading\x1b[0m [====>    ] 45%\r\x1b[32mDownloaded\x1b[0m pkg-1.2.3 (12.4ms)\n"

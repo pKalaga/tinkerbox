@@ -2,31 +2,9 @@ package tokenproxy
 
 import "strings"
 
-// ============================================================================
-// STAGE 3A: DRAIN-LITE STRUCTURAL LOG NORMALIZER (ZERO REGEXES)
-// ============================================================================
-//
-// PROBLEM:
-//   Exact-line deduplication (`uniq`) fails on real production logs because
-//   nearly every line contains a unique timestamp, request UUID, latency, or
-//   memory pointer:
-//     2026-12-11T10:00:01Z WARN retry req=a1b2c3d4... latency=12.4ms attempt=1
-//     2026-12-11T10:00:02Z WARN retry req=f9e8d7c6... latency=18.9ms attempt=2
-//
-// SOLUTION (INSPIRED BY THE DRAIN LOG-PARSING ALGORITHM):
-//   Convert each line into a structural template by masking volatile fields
-//   (timestamps, UUIDs, hex hashes, IPv4 addresses, durations, numbers) while
-//   keeping static words and punctuation intact. Both lines above map to:
-//     <TS> WARN retry req=<HEX> latency=<DUR> attempt=<NUM>
-//
-// WHY HAND-ROLLED SCANNING INSTEAD OF REGEXES?
-//   Chaining 6–8 regexp.ReplaceAllString calls allocates 6–8 intermediate
-//   strings per line and risks slow backtracking on adversarial logs. This
-//   single-pass scanner guarantees O(len(line)) time with one strings.Builder.
-
-// NormalizeTemplate maps a raw log line to a structural signature by replacing
-// variable tokens (timestamps, UUIDs, hex digests, IPs, durations, numbers)
-// with fixed placeholders.
+// NormalizeTemplate replaces changing log values with placeholders.
+// For example, "retry attempt=2 latency=18ms" becomes
+// "retry attempt=<NUM> latency=<DUR>". A single scan avoids replacement copies.
 func NormalizeTemplate(line string) string {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
@@ -40,8 +18,7 @@ func NormalizeTemplate(line string) string {
 	for i := 0; i < n; {
 		ch := trimmed[i]
 
-		// Preserve whitespace as a single space so indentation jitter does not
-		// defeat template grouping.
+		// Ignore whitespace differences when grouping lines.
 		if ch == ' ' || ch == '\t' {
 			b.WriteByte(' ')
 			for i < n && (trimmed[i] == ' ' || trimmed[i] == '\t') {
@@ -50,15 +27,13 @@ func NormalizeTemplate(line string) string {
 			continue
 		}
 
-		// Preserve common key=value and bracket delimiters so we normalize the
-		// value inside `req=550e8400-...` or `(0.03s)` without swallowing keys.
+		// Keep delimiters so masking req=<UUID> does not remove the key.
 		if isTemplateDelimiter(ch) {
 			b.WriteByte(ch)
 			i++
 			continue
 		}
 
-		// Extract one contiguous token up to the next delimiter or whitespace.
 		start := i
 		for i < n && trimmed[i] != ' ' && trimmed[i] != '\t' && !isTemplateDelimiter(trimmed[i]) {
 			i++
@@ -84,41 +59,38 @@ func isTemplateDelimiter(c byte) bool {
 	}
 }
 
-// classifyDynamicToken checks whether tok is a volatile runtime value and
-// returns its structural placeholder.
+// classifyDynamicToken identifies changing values, testing specific formats first.
 func classifyDynamicToken(tok string) (string, bool) {
 	if len(tok) == 0 {
 		return "", false
 	}
 
-	// 1. UUID: 8-4-4-4-12 hex (36 chars).
+	// UUID: 8-4-4-4-12 hex digits.
 	if isUUID(tok) {
 		return "<UUID>", true
 	}
 
-	// 2. ISO date/timestamp or clock time (e.g., 2026-12-11T10:15:32.123Z,
-	//    2026-12-11, 10:15:32.450).
+	// Date or clock prefix, such as 2026-12-11 or 10:15:32.450.
 	if isTimestamp(tok) {
 		return "<TS>", true
 	}
 
-	// 3. IPv4 address with optional :port (e.g., 10.0.4.21 or 127.0.0.1:8080).
+	// IPv4-like address with an optional port; octet ranges are not validated.
 	if isIPv4(tok) {
 		return "<IP>", true
 	}
 
-	// 4. Duration with unit suffix (e.g., 12.4ms, 0.03s, 450us, 450µs, 250ns).
+	// Duration, such as 12.4ms or 0.03s.
 	if isDuration(tok) {
 		return "<DUR>", true
 	}
 
-	// 5. Hex address or digest (0x... or >= 8 hex chars with at least one digit
-	//    so plain English words like "deadbeef"-free identifiers stay readable).
+	// Hex: 0x-prefixed values, or at least seven mixed hex letters and digits.
 	if isHexToken(tok) {
 		return "<HEX>", true
 	}
 
-	// 6. Plain numeric scalar, percentage, or byte size (e.g., 42, 3.14, 99%, 128KB).
+	// Number, percentage, byte size, or multiplier.
 	if isNumericToken(tok) {
 		return "<NUM>", true
 	}
@@ -221,9 +193,7 @@ func isHexToken(s string) bool {
 		return true
 	}
 
-	// Bare hex digest (git SHA, container ID, trace ID): >= 7 chars, all hex,
-	// containing at least one digit AND one hex letter so normal words/numbers
-	// are classified cleanly.
+	// Require letters and digits so ordinary words and numbers stay distinct.
 	if len(s) < 7 {
 		return false
 	}

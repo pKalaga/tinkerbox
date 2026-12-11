@@ -10,25 +10,7 @@ import (
 	"time"
 )
 
-// ============================================================================
-// COMPOSABLE LLM CLI OUTPUT COMPRESSION PIPELINE
-// ============================================================================
-//
-// FORWARD-THINKING CONTEXT ENGINEERING PRINCIPLES:
-//   1. Deterministic, sub-millisecond compression (no LLM-in-the-loop latency
-//      or hallucinated line numbers).
-//   2. High-signal anchor pinning BEFORE budgeting: compiler diagnostics,
-//      stack frames, assertion diffs, and `FAIL` blocks are reserved first so
-//      a strict token budget never slices off the actual error.
-//   3. Progressive disclosure (lossless escape hatch): when compression drops
-//      lines, the exact raw output can spill to disk and emit a 1-line path
-//      pointer so an agent can inspect any exact line without re-running a
-//      slow test suite or build.
-//   4. Benign test names containing "Error" (e.g., `--- PASS: TestAuthError`)
-//      must NOT be mistaken for failures—mode classification runs before
-//      generic keyword matching.
-
-// Mode selects domain-aware noise folding rules.
+// Mode selects filtering rules for a command's output.
 type Mode string
 
 const (
@@ -57,41 +39,39 @@ func ParseMode(raw string) (Mode, error) {
 	}
 }
 
-// Options configures every stage of the compression pipeline.
-// Zero values fall back to safe production defaults via withDefaults().
+// Options configures compression. Zero values select defaults.
 type Options struct {
 	// Mode selects tool-specific folding rules (default: ModeAuto).
 	Mode Mode
 
-	// CommandHint is the invoked command string (e.g., "go test -v ./...")
-	// used by ModeAuto before falling back to content sniffing.
+	// CommandHint identifies the command, such as "go test -v ./...".
+	// ModeAuto checks it before inspecting output.
 	CommandHint string
 
-	// MaxTokens caps the compressed output body (default: 1200).
-	// Set to a negative value (e.g., -1) to disable token budgeting while
-	// keeping ANSI sanitization, mode folding, and deduplication active.
+	// MaxTokens sets the estimated body budget (default: 1200).
+	// Negative values disable budgeting, not filtering or folding.
+	// Omission markers and the footer can exceed this target.
 	MaxTokens int
 
-	// MaxLineBytes bounds any single line before middle-truncation (default: 4096).
+	// MaxLineBytes sets the line truncation threshold (default: 4096).
+	// The omission marker adds bytes beyond the retained text.
 	MaxLineBytes int
 
-	// DedupThreshold is the minimum number of identical structural templates
-	// required before folding repetitions (default: 3).
+	// DedupThreshold sets the matching-template threshold for folding (default: 3).
 	DedupThreshold int
 
-	// ContextLines is how many lines before and after each pinned failure
-	// anchor are also pinned in Zone 1 (default: 2).
+	// ContextLines requests nearby lines after pinned lines fit the budget.
+	// Zero selects two lines; negative values disable context.
 	ContextLines int
 
-	// RawLogDir, when non-empty, stores the exact uncompressed raw output
-	// whenever lines are folded or omitted (progressive disclosure escape hatch).
+	// RawLogDir enables saving captured raw bytes when compression is detected.
+	// Empty disables saving. Write failures leave Result.RawLogPath empty.
 	RawLogDir string
 
 	// ExitCode records the child process exit code when invoked via RunCommand.
 	ExitCode int
 
-	// AlwaysShowStats appends the 1-line telemetry footer even when little or
-	// no compression was needed.
+	// AlwaysShowStats appends savings even when compression is not detected.
 	AlwaysShowStats bool
 }
 
@@ -116,8 +96,7 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-// StageMetrics captures exact byte, line, and token reductions at every stage
-// so callers and visual tools can audit where savings came from.
+// StageMetrics records byte and line counts, estimated tokens, and elapsed time.
 type StageMetrics struct {
 	RawBytes             int     `json:"raw_bytes"`
 	RawLines             int     `json:"raw_lines"`
@@ -139,8 +118,7 @@ type StageMetrics struct {
 	DurationMicros       int64   `json:"duration_micros"`
 }
 
-// Result holds the compressed LLM-ready output, detected mode, optional raw
-// log spillover path, exit code, and full stage metrics.
+// Result contains compressed output, capture metadata, and stage metrics.
 type Result struct {
 	Output       string       `json:"output"`
 	DetectedMode Mode         `json:"detected_mode"`
@@ -153,23 +131,16 @@ type Result struct {
 // annotatedLine pairs a line of output with metadata computed across stages.
 type annotatedLine struct {
 	text   string
-	pinned bool // High-signal anchor (error, failure, diff header, diagnostic).
+	pinned bool // Consider before ordinary lines during budgeting.
 }
 
-// CompressString compresses raw CLI text using the full 6-stage pipeline.
+// CompressString compresses command output.
 func CompressString(raw string, opts Options) Result {
 	return CompressBytes([]byte(raw), opts)
 }
 
-// CompressBytes executes the full 6-stage deterministic compression pipeline:
-//
-//	Raw Bytes
-//	  -> [1] O(n) ANSI/CR Sanitizer + Bounded Line Splitter
-//	  -> [2] Mode Detection (command hint -> content sniffing)
-//	  -> [3] Mode-Aware Semantic Filter + High-Signal Pinning
-//	  -> [4] Drain-Lite Structural Template Deduplication (unpinned only)
-//	  -> [5] 3-Zone Priority Token Budget Allocator (Pinned -> Head -> Tail)
-//	  -> [6] Optional Lossless Raw Log Spillover + Telemetry Footer
+// CompressBytes cleans terminal output, filters routine lines, folds repetition,
+// and selects lines within an estimated token budget. Raw-log saving is optional.
 func CompressBytes(raw []byte, opts Options) Result {
 	start := time.Now()
 	opts = opts.withDefaults()
@@ -188,10 +159,9 @@ func CompressBytes(raw []byte, opts Options) Result {
 		}
 	}
 
-	// Count raw lines cheaply before sanitization.
 	metrics.RawLines = countLines(raw)
 
-	// Stage 1: Strip ANSI/OSC escapes, resolve \r overwrites, cap giant lines.
+	// Clean terminal formatting before classifying lines.
 	clean, removedBytes := SanitizeTerminalBytes(raw)
 	metrics.AfterSanitizeBytes = len(clean)
 	metrics.SanitizeBytesRemoved = removedBytes
@@ -199,36 +169,31 @@ func CompressBytes(raw []byte, opts Options) Result {
 	lines, truncCount := SplitLinesBounded(clean, opts.MaxLineBytes)
 	metrics.TruncatedLongLines = truncCount
 
-	// Stage 2: Resolve domain mode from command hint or content signatures.
 	mode := resolveMode(opts.Mode, opts.CommandHint, lines)
 
-	// Stage 3: Mode-specific semantic noise folding + high-signal pinning.
 	filtered, modeFolded := applyModeFilter(mode, lines, opts.ExitCode)
 	metrics.AfterModeLines = len(filtered)
 	metrics.ModeLinesFolded = modeFolded
 
-	// Stage 4: Structural template deduplication on non-pinned lines.
 	deduped, dedupFolded := foldRepeatedTemplates(filtered, opts.DedupThreshold)
 	metrics.AfterDedupLines = len(deduped)
 	metrics.DedupLinesFolded = dedupFolded
 
-	// Count pinned anchors surviving into the budget stage.
+	// Count before budgeting; some pinned lines may not fit.
 	for _, al := range deduped {
 		if al.pinned {
 			metrics.PinnedSignalLines++
 		}
 	}
 
-	// Stage 5: 3-zone priority token budget enforcement.
 	finalLines, budgetOmitted := enforceTokenBudget(deduped, opts.MaxTokens, opts.ContextLines)
 	metrics.BudgetLinesOmitted = budgetOmitted
 
 	body := strings.Join(finalLines, "\n")
 
-	// Determine whether meaningful compression occurred.
+	// Small formatting changes alone do not trigger raw-log saving.
 	compressed := modeFolded > 0 || dedupFolded > 0 || budgetOmitted > 0 || truncCount > 0 || removedBytes > 32
 
-	// Stage 6: Optional lossless raw log spillover (progressive disclosure).
 	var rawLogPath string
 	if compressed && opts.RawLogDir != "" {
 		if savedPath, err := writeRawLog(opts.RawLogDir, raw); err == nil {
@@ -236,7 +201,7 @@ func CompressBytes(raw []byte, opts Options) Result {
 		}
 	}
 
-	// Compute token savings before adding optional 1-line footer.
+	// The footer reports body savings; final metrics include the footer.
 	bodyTokens := EstimateTokens(body)
 	footer := buildFooter(metrics.RawTokens, bodyTokens, rawLogPath, compressed, opts.AlwaysShowStats)
 
@@ -271,16 +236,12 @@ func CompressBytes(raw []byte, opts Options) Result {
 	}
 }
 
-// ============================================================================
-// STAGE 2: AUTO MODE DETECTION
-// ============================================================================
-
 func resolveMode(requested Mode, cmdHint string, lines []string) Mode {
 	if requested != ModeAuto && requested != "" {
 		return requested
 	}
 
-	// 1. Prefer explicit command hint when wrapping a subprocess.
+	// A command hint takes precedence over output patterns.
 	lowerCmd := strings.ToLower(cmdHint)
 	if lowerCmd != "" {
 		switch {
@@ -293,7 +254,7 @@ func resolveMode(requested Mode, cmdHint string, lines []string) Mode {
 		}
 	}
 
-	// 2. Fallback: sniff the first 80 lines for strong structural signatures.
+	// Limit content detection to the first 80 lines.
 	sampleLimit := len(lines)
 	if sampleLimit > 80 {
 		sampleLimit = 80
@@ -328,10 +289,6 @@ func resolveMode(requested Mode, cmdHint string, lines []string) Mode {
 	}
 }
 
-// ============================================================================
-// STAGE 3: MODE-AWARE SEMANTIC FILTER & HIGH-SIGNAL ANCHOR PINNING
-// ============================================================================
-
 func applyModeFilter(mode Mode, lines []string, exitCode int) ([]annotatedLine, int) {
 	switch mode {
 	case ModeTest:
@@ -345,9 +302,7 @@ func applyModeFilter(mode Mode, lines []string, exitCode int) ([]annotatedLine, 
 	}
 }
 
-// filterTestMode collapses verbose passing test chatter (`=== RUN`, `--- PASS`,
-// pytest `PASSED`, cargo `... ok`) into a compact summary while preserving 100%
-// of failure blocks, assertion diffs, stack frames, and package summaries.
+// filterTestMode summarizes routine test lines and pins recognized failures.
 func filterTestMode(lines []string, exitCode int) ([]annotatedLine, int) {
 	out := make([]annotatedLine, 0, len(lines))
 	folded := 0
@@ -358,10 +313,7 @@ func filterTestMode(lines []string, exitCode int) ([]annotatedLine, int) {
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 
-		// Detect explicit test-runner PASS/RUN/SKIP chatter FIRST.
-		// IMPORTANT: A test named `TestCircuitOpenError` prints
-		// `--- PASS: TestCircuitOpenError (0.00s)`. Checking pass markers
-		// before generic "error" keywords prevents false failure pinning.
+		// Check pass markers first: TestCircuitOpenError can be a passing test.
 		if isTestPassChatter(trimmed) {
 			inFailureBlock = false
 			if strings.HasPrefix(trimmed, "--- PASS:") || strings.Contains(trimmed, " PASSED") ||
@@ -374,14 +326,13 @@ func filterTestMode(lines []string, exitCode int) ([]annotatedLine, int) {
 			continue
 		}
 
-		// Start of an explicit failure block (Go, pytest, Jest, Cargo).
 		if isTestFailureStart(trimmed) {
 			inFailureBlock = true
 			out = append(out, annotatedLine{text: line, pinned: true})
 			continue
 		}
 
-		// Package-level or suite-level summary lines always survive.
+		// Retain summaries during filtering; budgeting may still omit them.
 		if isTestSummaryLine(trimmed) {
 			inFailureBlock = false
 			out = append(out, annotatedLine{
@@ -391,8 +342,7 @@ func filterTestMode(lines []string, exitCode int) ([]annotatedLine, int) {
 			continue
 		}
 
-		// Indented lines directly under `--- FAIL:` or pytest `E   ...` belong
-		// to the active failure block and must stay pinned verbatim.
+		// Treat indented details and assertion prefixes as part of the failure.
 		if inFailureBlock && (strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") ||
 			strings.HasPrefix(trimmed, "E ") || strings.HasPrefix(trimmed, "> ")) {
 			out = append(out, annotatedLine{text: line, pinned: true})
@@ -462,8 +412,7 @@ func isTestSummaryLine(trimmed string) bool {
 		(strings.HasPrefix(trimmed, "===") && (strings.Contains(trimmed, " passed") || strings.Contains(trimmed, " failed")))
 }
 
-// filterGitMode strips verbose git hint boilerplate and noisy index SHA lines
-// while preserving file paths, diff hunks, and actual additions/deletions.
+// filterGitMode removes status hints and index hashes, then pins diff headers.
 func filterGitMode(lines []string) ([]annotatedLine, int) {
 	out := make([]annotatedLine, 0, len(lines))
 	folded := 0
@@ -504,8 +453,7 @@ func filterGitMode(lines []string) ([]annotatedLine, int) {
 	return out, folded
 }
 
-// filterBuildMode folds routine package-download and cached-layer progress lines
-// while pinning every compiler diagnostic and build error verbatim.
+// filterBuildMode summarizes progress and pins recognized diagnostics.
 func filterBuildMode(lines []string) ([]annotatedLine, int) {
 	out := make([]annotatedLine, 0, len(lines))
 	folded := 0
@@ -582,9 +530,7 @@ func filterGenericMode(lines []string) ([]annotatedLine, int) {
 	return out, folded
 }
 
-// isHighSignalLine identifies lines that an LLM must never lose under budget
-// pressure: errors, panics, tracebacks, compiler file:line diagnostics, and
-// assertion mismatches.
+// isHighSignalLine recognizes diagnostics to prioritize during budgeting.
 func isHighSignalLine(trimmed string) bool {
 	if trimmed == "" {
 		return false
@@ -630,8 +576,7 @@ func isHighSignalLine(trimmed string) bool {
 	return false
 }
 
-// looksLikeCodeLocation matches common compiler/test error prefixes such as
-// `resilience.go:142:18:` or `src/app.ts(42,10):`.
+// looksLikeCodeLocation recognizes locations such as "resilience.go:142:18:".
 func looksLikeCodeLocation(s string) bool {
 	// Look for `.go:`, `.py:`, `.ts:`, `.tsx:`, `.js:`, `.rs:`, `.c:`, `.cpp:`, `.java:`
 	// followed immediately by a digit (line number).
@@ -647,14 +592,7 @@ func looksLikeCodeLocation(s string) bool {
 	return false
 }
 
-// ============================================================================
-// STAGE 4: STRUCTURAL TEMPLATE DEDUPLICATION (CONTIGUOUS + GLOBAL CAP)
-// ============================================================================
-//
-// Folds repetitive low-signal lines (such as 500 retry warnings or HTTP health
-// logs that differ only by timestamp/UUID/latency) while leaving pinned
-// failure lines completely untouched.
-
+// foldRepeatedTemplates groups adjacent and interleaved matches, except pinned lines.
 func foldRepeatedTemplates(lines []annotatedLine, threshold int) ([]annotatedLine, int) {
 	if len(lines) == 0 || threshold <= 1 {
 		return lines, 0
@@ -684,8 +622,7 @@ func foldRepeatedTemplates(lines []annotatedLine, threshold int) ([]annotatedLin
 
 		runLen := j - i
 		if runLen >= threshold {
-			// Keep the first concrete example so the LLM sees real values,
-			// then emit one compact fold marker with the exact count.
+			// Keep real values in one example; report how many matches it replaces.
 			out = append(out, cur)
 			extra := runLen - 1
 			folded += extra
@@ -698,8 +635,7 @@ func foldRepeatedTemplates(lines []annotatedLine, threshold int) ([]annotatedLin
 		i = j
 	}
 
-	// Second pass: cap non-contiguous interleaved spam (e.g., A, B, A, B, A, B...)
-	// once any single non-pinned template exceeds `threshold` occurrences globally.
+	// Cap interleaved matches, such as A, B, A, B, after the per-template threshold.
 	seen := make(map[string]int, 64)
 	suppressed := make(map[string]int)
 	final := make([]annotatedLine, 0, len(out))
@@ -740,18 +676,8 @@ func truncatePreview(s string, maxLen int) string {
 	return trimUTF8Prefix(s, maxLen-3) + "..."
 }
 
-// ============================================================================
-// STAGE 5: 3-ZONE PRIORITY TOKEN BUDGET ALLOCATOR
-// ============================================================================
-//
-// WHY NAIVE `head -n` FAILS:
-//   Cutting from the top drops the compiler error or test summary at the bottom.
-//   Cutting from the bottom drops the command context at the top.
-//   This allocator budgets tokens in strict priority order:
-//     Zone 1 (Priority 1): Pinned signal anchors +/- ContextLines
-//     Zone 2 (Priority 2): Head orientation (~20% of remaining budget)
-//     Zone 3 (Priority 3): Tail summary & recent output (~80% of remaining budget)
-
+// enforceTokenBudget selects pinned lines, context, then the start and end.
+// Pinned lines can be omitted when they do not fit. Markers can exceed the target.
 func enforceTokenBudget(lines []annotatedLine, maxTokens int, contextLines int) ([]string, int) {
 	if len(lines) == 0 {
 		return nil, 0
@@ -785,15 +711,14 @@ func enforceTokenBudget(lines []annotatedLine, maxTokens int, contextLines int) 
 		budget = maxTokens
 	}
 
-	// --- ZONE 1: Pinned high-signal anchors first (errors, failures, diffs) ---
-	// 1a. Pin exact anchor lines first so context lines never starve a real error.
+	// Select pinned lines before context so nearby text cannot displace an error.
 	for i, al := range lines {
 		if al.pinned && !keep[i] && used+costs[i] <= budget {
 			keep[i] = true
 			used += costs[i]
 		}
 	}
-	// 1b. Expand around each kept pinned line by +/- contextLines.
+	// Add context only around pinned lines that fit.
 	if contextLines > 0 {
 		for i, al := range lines {
 			if !al.pinned || !keep[i] {
@@ -816,7 +741,7 @@ func enforceTokenBudget(lines []annotatedLine, maxTokens int, contextLines int) 
 		}
 	}
 
-	// --- ZONE 2: Leading head orientation (~20% of remaining budget) ---
+	// Give the start roughly 20% of the remainder, or all of a small remainder.
 	remaining := budget - used
 	if remaining > 0 {
 		headBudget := remaining / 5
@@ -837,7 +762,7 @@ func enforceTokenBudget(lines []annotatedLine, maxTokens int, contextLines int) 
 		}
 	}
 
-	// --- ZONE 3: Trailing summary & latest output (all remaining budget) ---
+	// Use the rest for recent output and summaries at the end.
 	for i := len(lines) - 1; i >= 0 && used < budget; i-- {
 		if keep[i] {
 			continue
@@ -849,8 +774,7 @@ func enforceTokenBudget(lines []annotatedLine, maxTokens int, contextLines int) 
 		used += costs[i]
 	}
 
-	// Emit kept lines in exact chronological order, inserting explicit omission
-	// markers for every contiguous dropped range.
+	// Preserve input order and mark each omitted range.
 	result := make([]string, 0, len(lines))
 	omittedTotal := 0
 
@@ -874,10 +798,6 @@ func enforceTokenBudget(lines []annotatedLine, maxTokens int, contextLines int) 
 
 	return result, omittedTotal
 }
-
-// ============================================================================
-// STAGE 6: LOSSLESS RAW LOG SPILLOVER & TELEMETRY FOOTER
-// ============================================================================
 
 func writeRawLog(dir string, raw []byte) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {

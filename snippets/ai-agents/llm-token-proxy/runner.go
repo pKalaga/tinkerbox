@@ -11,13 +11,11 @@ import (
 	"sync"
 )
 
-// DefaultMaxCaptureBytes bounds in-memory capture at 16 MiB so a runaway
-// subprocess (such as `yes` or an infinite log loop) can never OOM the proxy.
+// DefaultMaxCaptureBytes limits retained command output to 16 MiB.
 const DefaultMaxCaptureBytes = 16 << 20
 
-// boundedBuffer is a goroutine-safe bytes.Buffer that stops accepting writes
-// once it reaches `limit` bytes, while still draining the pipe so the child
-// process never blocks on a full OS pipe buffer (SIGPIPE / deadlock).
+// boundedBuffer retains a limited prefix and counts discarded bytes.
+// Writes still report success so capture limits do not block the child process.
 type boundedBuffer struct {
 	mu        sync.Mutex
 	buf       bytes.Buffer
@@ -62,13 +60,9 @@ func (b *boundedBuffer) Bytes() []byte {
 	return out
 }
 
-// RunCommand executes a subprocess, captures stdout and stderr in chronological
-// order without pipe deadlocks, preserves the exact child exit code, and runs
-// the compression pipeline on the captured output.
-//
-// INVARIANT: A non-zero exit code from the child command is NOT treated as an
-// execution failure of RunCommand—it is returned cleanly in Result.ExitCode so
-// the CLI wrapper can exit with the exact same status code.
+// RunCommand captures combined stdout and stderr, then compresses the result.
+// It returns a child's nonzero exit status in Result.ExitCode, not as an error.
+// Start failures return an error; signal termination can produce ExitCode -1.
 func RunCommand(ctx context.Context, name string, args []string, opts Options) (Result, error) {
 	if strings.TrimSpace(name) == "" {
 		return Result{}, errors.New("command name must not be empty")
@@ -104,8 +98,8 @@ func RunCommand(ctx context.Context, name string, args []string, opts Options) (
 	return CompressBytes(capture.Bytes(), opts), nil
 }
 
-// CompressReader reads up to maxReadBytes from r (such as os.Stdin in pipe
-// mode) and passes the bytes through CompressBytes.
+// CompressReader compresses up to maxReadBytes, reading one extra byte to detect truncation.
+// It does not drain the reader after the limit. Nonpositive limits select 16 MiB.
 func CompressReader(r io.Reader, maxReadBytes int64, opts Options) (Result, error) {
 	if maxReadBytes <= 0 {
 		maxReadBytes = DefaultMaxCaptureBytes

@@ -61,7 +61,7 @@ func main() {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 			return
 		}
-		// Bound request body to 4 MiB to keep the local demo server safe.
+		// Limit input because compression buffers the request in memory.
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 		var req compressRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -86,8 +86,7 @@ func main() {
 		writeJSON(w, http.StatusOK, res)
 	})
 
-	// Safe fixed-command endpoint that runs this package's own `go test -v`
-	// through the live Go compressor so users can inspect real subprocess output.
+	// Run only this package's tests, never a command supplied by the browser.
 	mux.HandleFunc("/api/run-self-test", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})

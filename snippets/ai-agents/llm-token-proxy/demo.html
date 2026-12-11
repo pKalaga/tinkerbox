@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>snip — LLM Token-Saving CLI Output Proxy Lab</title>
+  <title>snip — Shorten command output for AI agents</title>
   <style>
     :root {
       --bg: #1a1b26;
@@ -209,25 +209,25 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>snip // LLM Token-Saving CLI Output Proxy</h1>
-        <p class="subtitle">Deterministic 6-stage Go pipeline: O(n) ANSI/CR sanitizer, mode filter, Drain-lite template dedup, and 3-zone priority token budgeter.</p>
+        <h1>snip // Shorten command output for AI agents</h1>
+        <p class="subtitle">Fold repeated logs and prioritize detected errors within an estimated token budget. Use the Go server for full behavior; the browser preview is simplified.</p>
       </div>
       <div id="engineBadge" class="badge">Detecting engine...</div>
     </header>
 
     <div class="presets">
-      <button class="primary" data-preset="gotest">1. Noisy go test -v (120 pass + 2 buried fails)</button>
-      <button class="primary" data-preset="build">2. Docker/Cargo Build + \r Progress Spam</button>
-      <button class="primary" data-preset="git">3. Verbose git status + git diff</button>
-      <button class="primary" data-preset="storm">4. Retry Log Storm (UUIDs + Panic)</button>
-      <button id="selfTestBtn" class="live-btn" disabled title="Requires Live Go Engine (go run ./cmd/demo)">Run Real `go test -v`</button>
+      <button class="primary" data-preset="gotest">Tests: 120 pass, 2 fail</button>
+      <button class="primary" data-preset="build">Builds: cached steps and progress</button>
+      <button class="primary" data-preset="git">Git: status and diff</button>
+      <button class="primary" data-preset="storm">Logs: retries and a panic</button>
+      <button id="selfTestBtn" class="live-btn" disabled title="Start the Go server with: go run ./cmd/demo">Run Go tests</button>
     </div>
 
     <div class="controls">
       <div class="ctrl">
         <label>Mode <span id="detectedModeLabel">auto</span></label>
         <select id="modeSelect">
-          <option value="auto" selected>auto (sniff)</option>
+          <option value="auto" selected>auto (detect mode)</option>
           <option value="test">test</option>
           <option value="build">build</option>
           <option value="git">git</option>
@@ -235,45 +235,45 @@
         </select>
       </div>
       <div class="ctrl">
-        <label>Max Tokens <span id="maxTokensVal">350</span></label>
+        <label>Token budget (estimated) <span id="maxTokensVal">350</span></label>
         <input id="maxTokens" type="range" min="80" max="1500" step="10" value="350" />
       </div>
       <div class="ctrl">
-        <label>Dedup Threshold <span id="dedupVal">3</span></label>
+        <label>Fold after this many matches <span id="dedupVal">3</span></label>
         <input id="dedupThreshold" type="range" min="2" max="10" step="1" value="3" />
       </div>
       <div class="ctrl">
-        <label>Error Context Lines <span id="ctxVal">2</span></label>
+        <label>Nearby context lines <span id="ctxVal">2</span></label>
         <input id="contextLines" type="range" min="0" max="5" step="1" value="2" />
       </div>
     </div>
 
     <div class="kpis">
-      <div class="kpi"><div class="label">Raw Tokens</div><div id="kpiRaw" class="value v-blue">0</div><div id="kpiRawSub" class="sub">0 bytes</div></div>
-      <div class="kpi"><div class="label">Compressed Tokens</div><div id="kpiFinal" class="value v-cyan">0</div><div id="kpiFinalSub" class="sub">0 bytes</div></div>
-      <div class="kpi"><div class="label">Tokens Saved</div><div id="kpiSaved" class="value v-green">0%</div><div id="kpiSavedSub" class="sub">0 saved</div></div>
-      <div class="kpi"><div class="label">Pinned Error Anchors</div><div id="kpiPinned" class="value v-yellow">0</div><div class="sub">100% preserved first</div></div>
-      <div class="kpi"><div class="label">Pipeline Latency</div><div id="kpiTime" class="value v-purple">0 µs</div><div id="kpiThroughput" class="sub">-</div></div>
+      <div class="kpi"><div class="label">Input tokens (est.)</div><div id="kpiRaw" class="value v-blue">0</div><div id="kpiRawSub" class="sub">0 bytes</div></div>
+      <div class="kpi"><div class="label">Output tokens (est.)</div><div id="kpiFinal" class="value v-cyan">0</div><div id="kpiFinalSub" class="sub">0 bytes</div></div>
+      <div class="kpi"><div class="label">Token savings (est.)</div><div id="kpiSaved" class="value v-green">0%</div><div id="kpiSavedSub" class="sub">0 saved</div></div>
+      <div class="kpi"><div class="label">Prioritized lines</div><div id="kpiPinned" class="value v-yellow">0</div><div class="sub">Count before budget trimming</div></div>
+      <div class="kpi"><div class="label">Compression time</div><div id="kpiTime" class="value v-purple">0 µs</div><div id="kpiThroughput" class="sub">-</div></div>
     </div>
 
     <div class="funnel">
-      <div class="stage"><strong>1. ANSI / \r Sanitizer</strong><span id="stSanitize">0 bytes removed</span></div>
-      <div class="stage"><strong>2. Mode Semantic Filter</strong><span id="stMode">0 lines folded</span></div>
-      <div class="stage"><strong>3. Drain-Lite Dedup</strong><span id="stDedup">0 lines folded</span></div>
-      <div class="stage"><strong>4. 3-Zone Priority Budget</strong><span id="stBudget">0 lines omitted</span></div>
+      <div class="stage"><strong>Clean terminal output</strong><span id="stSanitize">0 bytes removed</span></div>
+      <div class="stage"><strong>Filter routine lines</strong><span id="stMode">0 lines folded</span></div>
+      <div class="stage"><strong>Fold repeated templates</strong><span id="stDedup">0 lines folded</span></div>
+      <div class="stage"><strong>Apply token budget</strong><span id="stBudget">0 lines omitted</span></div>
     </div>
 
     <div class="grid">
       <div class="pane">
         <div class="pane-head">
-          <span>RAW CLI OUTPUT (editable — paste any log)</span>
+          <span>Command output (paste or edit a log)</span>
           <span id="rawMeta" style="color:var(--muted)">0 lines</span>
         </div>
         <textarea id="rawInput" spellcheck="false"></textarea>
       </div>
       <div class="pane">
         <div class="pane-head">
-          <span>COMPRESSED LLM OUTPUT (pinned errors highlighted)</span>
+          <span>Compressed output (recognized errors highlighted)</span>
           <span id="outMeta" style="color:var(--green)">0 lines</span>
         </div>
         <div id="outputView" class="output-view"></div>
@@ -282,9 +282,7 @@
   </div>
 
   <script>
-    // =========================================================================
-    // Realistic CLI Noise Presets
-    // =========================================================================
+    // Sample logs exercise filtering, folding, and error detection.
     function buildGoTestPreset() {
       const lines = [];
       for (let i = 1; i <= 65; i++) {
@@ -317,7 +315,7 @@
       for (let i = 3; i <= 18; i++) {
         lines.push(`#${i} [builder ${i}/20] RUN go mod download step-${i} CACHED`);
       }
-      // Realistic bare-\r progress bar overwrite frames
+      // Bare carriage returns replace earlier progress frames.
       let prog = "";
       for (let p = 5; p <= 100; p += 5) {
         const bar = "=".repeat(p / 5) + ">".padEnd(20 - p / 5 + 1, " ");
@@ -390,9 +388,7 @@
       storm:  { raw: buildRetryStormPreset(), hint: "" },
     };
 
-    // =========================================================================
-    // Standalone Browser JS Mirror (matches Go pipeline when opened offline)
-    // =========================================================================
+    // Simplified browser preview; rules and estimates differ from the Go engine.
     function jsSanitize(raw) {
       let out = [];
       let state = 0; // 0 normal, 1 esc, 2 csi, 3 osc, 4 oscEsc
@@ -464,7 +460,6 @@
       const lines = clean.split("\n").map(l => l.replace(/[ \t]+$/, ""));
       if (lines.length && lines[lines.length - 1] === "") lines.pop();
 
-      // Detect mode
       let mode = opts.mode || "auto";
       if (mode === "auto") {
         const sample = lines.slice(0, 60).join("\n");
@@ -474,7 +469,6 @@
         else mode = "generic";
       }
 
-      // Mode filter
       let filtered = [];
       let modeFolded = 0;
       let passed = 0;
@@ -507,7 +501,6 @@
         filtered.unshift({ text: `[build filter: folded ${modeFolded} routine progress/cache lines; diagnostics preserved]`, pinned: true });
       }
 
-      // Dedup
       const deduped = [];
       let dedupFolded = 0;
       const th = opts.dedup_threshold || 3;
@@ -527,7 +520,7 @@
         i = j;
       }
 
-      // 3-Zone priority budget
+      // Select detected errors before context, then the start and end.
       const costs = deduped.map(x => jsEstimateTokens(x.text) + 1);
       const totalCost = costs.reduce((a, b) => a + b, 0);
       const maxT = opts.max_tokens || 350;
@@ -603,9 +596,6 @@
       };
     }
 
-    // =========================================================================
-    // UI Wiring + Auto-Detect Live Go Engine
-    // =========================================================================
     let liveGoEngine = false;
     let currentHint = PRESETS.gotest.hint;
 
@@ -694,7 +684,7 @@
           }
         }
       } catch (_) {}
-      engineBadge.textContent = "Standalone Browser Mode (JS Mirror)";
+      engineBadge.textContent = "Browser preview (simplified)";
     }
 
     document.querySelectorAll("[data-preset]").forEach(btn => {
@@ -717,7 +707,7 @@
         currentHint = data.command;
         renderOutput(data.result);
       } finally {
-        selfTestBtn.textContent = "Run Real `go test -v`";
+        selfTestBtn.textContent = "Run Go tests";
         selfTestBtn.disabled = false;
       }
     });

@@ -11,16 +11,14 @@ import (
 	tokenproxy "github.com/pKalaga/tinkerbox/snippets/ai-agents/llm-token-proxy"
 )
 
-// snip is a fast, zero-dependency CLI output proxy for LLM coding agents.
+// snip shortens command output for AI agents.
 //
 // Usage:
-//   1. Wrap a command (preserves exact exit code):
-//        snip -- go test -v ./...
-//        snip -mode build -max-tokens 900 -- docker build .
 //
-//   2. Filter piped stdin:
-//        git diff | snip -mode git -max-tokens 800
-//        pytest -vv | snip -json
+//	snip -- go test -v ./...
+//	git diff | snip -mode git -max-tokens 800
+//
+// Wrapper mode returns the child exit status; pipe mode cannot read upstream status.
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
@@ -32,14 +30,14 @@ func run(argv []string) int {
 	defaultRawDir := filepath.Join(os.TempDir(), "snip-logs")
 
 	modeFlag := fs.String("mode", "auto", "Compression profile: auto, test, git, build, generic")
-	maxTokens := fs.Int("max-tokens", 1200, "Maximum estimated tokens in output (-1 disables budget trimming)")
-	maxLineBytes := fs.Int("max-line-bytes", 4096, "Maximum bytes per line before UTF-8 middle truncation")
-	dedupThreshold := fs.Int("dedup", 3, "Minimum matching structural templates before folding")
-	contextLines := fs.Int("context", 2, "Lines of context to pin around each detected error/failure")
-	rawDir := fs.String("raw-dir", defaultRawDir, "Directory for lossless raw log spillover")
+	maxTokens := fs.Int("max-tokens", 1200, "Estimated body token budget; markers/footer can exceed it (-1 disables trimming)")
+	maxLineBytes := fs.Int("max-line-bytes", 4096, "Line truncation threshold in bytes; marker adds extra bytes")
+	dedupThreshold := fs.Int("dedup", 3, "Matching-template threshold for folding repeated lines")
+	contextLines := fs.Int("context", 2, "Nearby lines to keep when space allows (0 uses 2; negative disables)")
+	rawDir := fs.String("raw-dir", defaultRawDir, "Directory for captured raw logs when output is compressed")
 	noRawSave := fs.Bool("no-raw-save", false, "Disable writing raw logs to disk")
-	alwaysStats := fs.Bool("stats", false, "Always append the 1-line token savings footer")
-	jsonOut := fs.Bool("json", false, "Emit structured JSON output (ideal for MCP tools & agent harnesses)")
+	alwaysStats := fs.Bool("stats", false, "Always append estimated token savings")
+	jsonOut := fs.Bool("json", false, "Emit output, exit code, raw-log path, and metrics as JSON")
 	timeout := fs.Duration("timeout", 0, "Optional command timeout (e.g., 2m); 0 disables timeout")
 
 	fs.Usage = func() {
@@ -88,14 +86,13 @@ func run(argv []string) int {
 	var res tokenproxy.Result
 
 	if len(cmdArgs) > 0 {
-		// Command wrapper mode: run child process and preserve its exit code.
 		res, err = tokenproxy.RunCommand(ctx, cmdArgs[0], cmdArgs[1:], opts)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "snip: failed to execute %q: %v\n", cmdArgs[0], err)
 			return 127
 		}
 	} else {
-		// Pipe mode: ensure stdin isn't an interactive terminal waiting forever.
+		// Avoid waiting for input from an interactive terminal.
 		if info, statErr := os.Stdin.Stat(); statErr == nil && (info.Mode()&os.ModeCharDevice) != 0 {
 			fs.Usage()
 			return 2
