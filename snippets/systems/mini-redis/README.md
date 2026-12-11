@@ -94,19 +94,19 @@ sequenceDiagram
     participant A as Engine Actor (run)
     participant W as WAL (wal.log)
 
-    C->>S: *5\r\n$3\r\nSET\r\n...\r\nEX\r\n30
-    S->>A: cmdCh <- cmdSet{key, val, ttl=30s}
+    C->>S: RESP2 SET key val EX 30
+    S->>A: Submit cmdSet(key, val, ttl=30s)
     A->>W: WAL.Append(OpSet, nowMs+30000, key, val)
-    Note over W: Encode [Len|CRC32|Body], write, fsync(policy)
+    Note over W: Encode [Len | CRC32 | Body], write, fsync(policy)
     W-->>A: nil
-    A->>A: data[key] = entry; expiring[key] = {}
-    A-->>S: reply <- OK
+    A->>A: Update data[key] and expiring[key]
+    A-->>S: reply OK
     S-->>C: +OK\r\n
 
-    Note over A,W: On SIGKILL + Restart -> OpenWAL()
-    A->>W: Verify header "MREDWAL\x01" & scan CRC32 frames
+    Note over A,W: On SIGKILL and restart, call OpenWAL()
+    A->>W: Verify header MREDWAL\x01 and scan CRC32 frames
     alt Trailing incomplete or bad-CRC frame
-        W->>W: Truncate to last valid offset + fsync
+        W->>W: Truncate to last valid offset and fsync
     else Mid-log bad CRC (bytes follow)
         W-->>A: Return ErrCorruptWAL (fail fast)
     end
@@ -122,18 +122,18 @@ sequenceDiagram
     participant Actor as Actor Goroutine
     participant Disk as POSIX Filesystem
 
-    Caller->>Actor: Phase 1: cmdCompactStart
-    Actor->>Actor: Copy live non-expired keys; compacting = true
+    Caller->>Actor: Phase 1 - cmdCompactStart
+    Actor->>Actor: Copy live non-expired keys and set compacting = true
     Actor-->>Caller: snapshot []Record
 
-    Note over Actor: Actor continues serving SET/GET (buffering writes in compactDelta)
-    Caller->>Disk: Phase 2: Write wal.log.compact.tmp + fsync(tmp)
+    Note over Actor: Actor continues serving SET and GET (buffering writes in compactDelta)
+    Caller->>Disk: Phase 2 - Write wal.log.compact.tmp and fsync(tmp)
 
-    Caller->>Actor: Phase 3: cmdCompactFinish(tmpFile)
-    Actor->>Disk: Append compactDelta + fsync(tmp) + close
-    Actor->>Disk: os.Rename(tmp, wal.log) + fsync(parentDir)
-    Actor->>Actor: Reopen wal.log; compacting = false
-    Actor-->>Caller: CompactResult{oldBytes -> newBytes}
+    Caller->>Actor: Phase 3 - cmdCompactFinish(tmpFile)
+    Actor->>Disk: Append compactDelta, fsync(tmp), and close
+    Actor->>Disk: os.Rename(tmp, wal.log) and fsync(parentDir)
+    Actor->>Actor: Reopen wal.log and set compacting = false
+    Actor-->>Caller: CompactResult(oldBytes, newBytes)
 ```
 
 ## Measured Go benchmarks
