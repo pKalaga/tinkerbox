@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>snip — LLM Token-Saving CLI Output Proxy Lab</title>
+  <style>
+    :root {
+      --bg: #1a1b26;
+      --panel: #24283b;
+      --panel-2: #1f2335;
+      --border: #3b4261;
+      --text: #c0caf5;
+      --muted: #787c99;
+      --blue: #7aa2f7;
+      --cyan: #7dcfff;
+      --green: #9ece6a;
+      --yellow: #e0af68;
+      --red: #f7768e;
+      --purple: #bb9af7;
+      --orange: #ff9e64;
+      --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      padding: 20px;
+    }
+    .wrap { max-width: 1320px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0; font-size: 1.45rem; color: var(--blue); font-family: var(--mono); }
+    .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--cyan);
+    }
+    .badge.live { border-color: var(--green); color: var(--green); }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover { border-color: var(--blue); background: #292e42; }
+    button.primary { border-color: var(--cyan); color: var(--cyan); }
+    button.live-btn { border-color: var(--green); color: var(--green); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+    }
+    .ctrl label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-family: var(--mono);
+      margin-bottom: 6px;
+    }
+    .ctrl select, .ctrl input[type="range"] {
+      width: 100%;
+      accent-color: var(--blue);
+    }
+    .ctrl select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi .label { font-size: 0.74rem; color: var(--muted); font-family: var(--mono); text-transform: uppercase; }
+    .kpi .value { font-size: 1.35rem; font-weight: 700; font-family: var(--mono); margin-top: 3px; }
+    .kpi .sub { font-size: 0.76rem; color: var(--muted); font-family: var(--mono); }
+    .v-green { color: var(--green); }
+    .v-blue { color: var(--blue); }
+    .v-yellow { color: var(--yellow); }
+    .v-purple { color: var(--purple); }
+    .v-cyan { color: var(--cyan); }
+
+    .funnel {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 860px) { .funnel { grid-template-columns: repeat(2, 1fr); } }
+    .stage {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+    }
+    .stage strong { display: block; color: var(--cyan); margin-bottom: 3px; }
+    .stage span { color: var(--muted); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .pane {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 440px;
+    }
+    .pane-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 13px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      min-height: 410px;
+      background: transparent;
+      color: var(--text);
+      border: 0;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.45;
+      resize: vertical;
+      outline: none;
+    }
+    .output-view {
+      flex: 1;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.45;
+      overflow: auto;
+      max-height: 520px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .ln { display: block; padding: 0 4px; border-radius: 3px; }
+    .ln-err { background: rgba(247, 118, 142, 0.16); color: #ff9db0; border-left: 3px solid var(--red); padding-left: 7px; }
+    .ln-fold { color: var(--yellow); background: rgba(224, 175, 104, 0.10); }
+    .ln-omit { color: var(--purple); background: rgba(187, 154, 247, 0.12); }
+    .ln-footer { color: var(--green); margin-top: 6px; border-top: 1px dashed var(--border); padding-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>snip // LLM Token-Saving CLI Output Proxy</h1>
+        <p class="subtitle">Deterministic 6-stage Go pipeline: O(n) ANSI/CR sanitizer, mode filter, Drain-lite template dedup, and 3-zone priority token budgeter.</p>
+      </div>
+      <div id="engineBadge" class="badge">Detecting engine...</div>
+    </header>
+
+    <div class="presets">
+      <button class="primary" data-preset="gotest">1. Noisy go test -v (120 pass + 2 buried fails)</button>
+      <button class="primary" data-preset="build">2. Docker/Cargo Build + \r Progress Spam</button>
+      <button class="primary" data-preset="git">3. Verbose git status + git diff</button>
+      <button class="primary" data-preset="storm">4. Retry Log Storm (UUIDs + Panic)</button>
+      <button id="selfTestBtn" class="live-btn" disabled title="Requires Live Go Engine (go run ./cmd/demo)">Run Real `go test -v`</button>
+    </div>
+
+    <div class="controls">
+      <div class="ctrl">
+        <label>Mode <span id="detectedModeLabel">auto</span></label>
+        <select id="modeSelect">
+          <option value="auto" selected>auto (sniff)</option>
+          <option value="test">test</option>
+          <option value="build">build</option>
+          <option value="git">git</option>
+          <option value="generic">generic</option>
+        </select>
+      </div>
+      <div class="ctrl">
+        <label>Max Tokens <span id="maxTokensVal">350</span></label>
+        <input id="maxTokens" type="range" min="80" max="1500" step="10" value="350" />
+      </div>
+      <div class="ctrl">
+        <label>Dedup Threshold <span id="dedupVal">3</span></label>
+        <input id="dedupThreshold" type="range" min="2" max="10" step="1" value="3" />
+      </div>
+      <div class="ctrl">
+        <label>Error Context Lines <span id="ctxVal">2</span></label>
+        <input id="contextLines" type="range" min="0" max="5" step="1" value="2" />
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="label">Raw Tokens</div><div id="kpiRaw" class="value v-blue">0</div><div id="kpiRawSub" class="sub">0 bytes</div></div>
+      <div class="kpi"><div class="label">Compressed Tokens</div><div id="kpiFinal" class="value v-cyan">0</div><div id="kpiFinalSub" class="sub">0 bytes</div></div>
+      <div class="kpi"><div class="label">Tokens Saved</div><div id="kpiSaved" class="value v-green">0%</div><div id="kpiSavedSub" class="sub">0 saved</div></div>
+      <div class="kpi"><div class="label">Pinned Error Anchors</div><div id="kpiPinned" class="value v-yellow">0</div><div class="sub">100% preserved first</div></div>
+      <div class="kpi"><div class="label">Pipeline Latency</div><div id="kpiTime" class="value v-purple">0 µs</div><div id="kpiThroughput" class="sub">-</div></div>
+    </div>
+
+    <div class="funnel">
+      <div class="stage"><strong>1. ANSI / \r Sanitizer</strong><span id="stSanitize">0 bytes removed</span></div>
+      <div class="stage"><strong>2. Mode Semantic Filter</strong><span id="stMode">0 lines folded</span></div>
+      <div class="stage"><strong>3. Drain-Lite Dedup</strong><span id="stDedup">0 lines folded</span></div>
+      <div class="stage"><strong>4. 3-Zone Priority Budget</strong><span id="stBudget">0 lines omitted</span></div>
+    </div>
+
+    <div class="grid">
+      <div class="pane">
+        <div class="pane-head">
+          <span>RAW CLI OUTPUT (editable — paste any log)</span>
+          <span id="rawMeta" style="color:var(--muted)">0 lines</span>
+        </div>
+        <textarea id="rawInput" spellcheck="false"></textarea>
+      </div>
+      <div class="pane">
+        <div class="pane-head">
+          <span>COMPRESSED LLM OUTPUT (pinned errors highlighted)</span>
+          <span id="outMeta" style="color:var(--green)">0 lines</span>
+        </div>
+        <div id="outputView" class="output-view"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Realistic CLI Noise Presets
+    // =========================================================================
+    function buildGoTestPreset() {
+      const lines = [];
+      for (let i = 1; i <= 65; i++) {
+        const id = String(i).padStart(3, "0");
+        lines.push(`\x1b[36m=== RUN\x1b[0m   TestAuthErrorHandling_${id}`);
+        lines.push(`\x1b[32m--- PASS:\x1b[0m TestAuthErrorHandling_${id} (0.00s)`);
+      }
+      lines.push("=== RUN   TestIdempotencyPayloadDrift");
+      lines.push("    resilience_test.go:142: expected ErrIdempotencyConflict (422), got nil");
+      lines.push("    resilience_test.go:143: key=\"pay-991\" amount_a=50 amount_b=99");
+      lines.push("--- FAIL: TestIdempotencyPayloadDrift (0.01s)");
+      for (let i = 66; i <= 120; i++) {
+        const id = String(i).padStart(3, "0");
+        lines.push(`=== RUN   TestBulkheadQuota_${id}`);
+        lines.push(`--- PASS: TestBulkheadQuota_${id} (0.01s)`);
+      }
+      lines.push("=== RUN   TestCircuitHalfOpenProbeCap");
+      lines.push("    circuit_test.go:89: expected max 1 concurrent HALF_OPEN probe, observed 4");
+      lines.push("--- FAIL: TestCircuitHalfOpenProbeCap (0.02s)");
+      lines.push("FAIL");
+      lines.push("FAIL\tgithub.com/pKalaga/tinkerbox/snippets/architecture/resilience-kit/go\t0.842s");
+      return lines.join("\n");
+    }
+
+    function buildDockerCargoPreset() {
+      const lines = [
+        "#1 [internal] load build definition from Dockerfile",
+        "#2 [internal] load metadata for docker.io/library/golang:1.24-alpine",
+      ];
+      for (let i = 3; i <= 18; i++) {
+        lines.push(`#${i} [builder ${i}/20] RUN go mod download step-${i} CACHED`);
+      }
+      // Realistic bare-\r progress bar overwrite frames
+      let prog = "";
+      for (let p = 5; p <= 100; p += 5) {
+        const bar = "=".repeat(p / 5) + ">".padEnd(20 - p / 5 + 1, " ");
+        prog += `\x1b[33mDownloading\x1b[0m [${bar}] ${p}% (${p * 12}KB/s)\r`;
+      }
+      prog += "\x1b[32mDownloaded\x1b[0m toolchain-1.24.0 (100%)\n";
+      lines.push(prog.trimEnd());
+      for (let i = 1; i <= 25; i++) {
+        lines.push(`Compiling crate-dependency-${i} v1.${i}.0 (0.${i}s)`);
+      }
+      lines.push("\x1b[31m#19 [builder 19/20] ERROR: cmd/server/main.go:74:18: undefined: tokenproxy.NewLimiter\x1b[0m");
+      lines.push("#19 [builder 19/20] note: did you mean tokenproxy.CompressBytes?");
+      lines.push("ERROR: failed to solve: process \"/bin/sh -c go build ./...\" did not complete successfully: exit code: 1");
+      return lines.join("\n");
+    }
+
+    function buildGitPreset() {
+      return [
+        "On branch main",
+        "Your branch is ahead of 'origin/main' by 1 commit.",
+        '  (use "git push" to publish your local commits)',
+        "",
+        "Changes not staged for commit:",
+        '  (use "git add <file>..." to update what will be committed)',
+        '  (use "git restore <file>..." to discard changes in working directory)',
+        "\tmodified:   compress.go",
+        "\tmodified:   sanitize.go",
+        "",
+        "diff --git a/compress.go b/compress.go",
+        "index 91af203..c4e81bd 100644",
+        "--- a/compress.go",
+        "+++ b/compress.go",
+        "@@ -42,6 +42,7 @@ func CompressBytes(raw []byte, opts Options) Result {",
+        " \tclean, removed := SanitizeTerminalBytes(raw)",
+        "+\tmetrics.SanitizeBytesRemoved = removed",
+        " \tlines, trunc := SplitLinesBounded(clean, opts.MaxLineBytes)",
+        "",
+        "diff --git a/sanitize.go b/sanitize.go",
+        "index 7b120ac..d8194ef 100644",
+        "--- a/sanitize.go",
+        "+++ b/sanitize.go",
+        "@@ -95,4 +95,5 @@ func SanitizeTerminalBytes(raw []byte) ([]byte, int) {",
+        "-\tif b == 0x07 {",
+        "+\tswitch b {",
+        "+\tcase 0x07:",
+      ].join("\n");
+    }
+
+    function buildRetryStormPreset() {
+      const lines = ["2026-12-11T10:14:00.001Z INFO service=checkout starting worker pool workers=16"];
+      for (let i = 1; i <= 55; i++) {
+        const sec = String(i % 60).padStart(2, "0");
+        const hex = (0xa1b20000 + i * 7919).toString(16);
+        lines.push(`2026-12-11T10:14:${sec}.${100 + i}Z WARN upstream timeout req=550e8400-e29b-41d4-a716-4466554400${String(i).padStart(2, "0")} ip=10.0.4.${(i % 20) + 1}:8443 latency=${(1200 + i * 17.3).toFixed(1)}ms trace=0x${hex} attempt=${(i % 3) + 1}`);
+      }
+      lines.push("2026-12-11T10:15:01.004Z ERROR CircuitOpenError: payment-gateway tripped OPEN after 55 consecutive timeouts (retry_after=15.0s)");
+      lines.push("panic: runtime error: nil pointer dereference at billing/fallback.go:63:12");
+      for (let i = 1; i <= 18; i++) {
+        const sec = String(i + 2).padStart(2, "0");
+        lines.push(`2026-12-11T10:15:${sec}.010Z INFO healthcheck probe=liveness status=200 latency=1.${i}ms`);
+        lines.push(`2026-12-11T10:15:${sec}.510Z INFO metrics flush queue_depth=${i} dropped=0`);
+      }
+      return lines.join("\n");
+    }
+
+    const PRESETS = {
+      gotest: { raw: buildGoTestPreset(), hint: "go test -v ./..." },
+      build:  { raw: buildDockerCargoPreset(), hint: "docker build ." },
+      git:    { raw: buildGitPreset(), hint: "git diff" },
+      storm:  { raw: buildRetryStormPreset(), hint: "" },
+    };
+
+    // =========================================================================
+    // Standalone Browser JS Mirror (matches Go pipeline when opened offline)
+    // =========================================================================
+    function jsSanitize(raw) {
+      let out = [];
+      let state = 0; // 0 normal, 1 esc, 2 csi, 3 osc, 4 oscEsc
+      let lineStart = 0;
+      for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i];
+        const code = raw.charCodeAt(i);
+        if (state === 0) {
+          if (code === 0x1b) { state = 1; }
+          else if (ch === "\r") {
+            if (raw[i + 1] === "\n") { out.push("\n"); lineStart = out.length; i++; }
+            else { out.length = lineStart; }
+          } else if (ch === "\n") { out.push("\n"); lineStart = out.length; }
+          else if (ch === "\b") { if (out.length > lineStart) out.pop(); }
+          else if (ch === "\t" || (code >= 0x20 && code !== 0x7f)) { out.push(ch); }
+        } else if (state === 1) {
+          if (ch === "[") state = 2;
+          else if (ch === "]") state = 3;
+          else state = 0;
+        } else if (state === 2) {
+          if (code >= 0x40 && code <= 0x7e) state = 0;
+        } else if (state === 3) {
+          if (code === 0x07) state = 0;
+          else if (code === 0x1b) state = 4;
+        } else if (state === 4) {
+          if (ch === "\\") state = 0;
+          else if (code !== 0x1b) state = 3;
+        }
+      }
+      const clean = out.join("");
+      return { clean, removed: Math.max(0, raw.length - clean.length) };
+    }
+
+    function jsEstimateTokens(s) {
+      if (!s) return 0;
+      let tokens = 0;
+      const parts = s.match(/\n|[ \t]+|[A-Z]?[a-z]+|[A-Z]+|\d+|([^\sA-Za-z0-9])\1*/g) || [];
+      for (const p of parts) {
+        if (p === "\n") tokens += 1;
+        else if (/^[ \t]+$/.test(p)) { if (p.length > 1) tokens += Math.ceil(p.length / 4); }
+        else if (/^\d+$/.test(p)) tokens += Math.ceil(p.length / 3);
+        else if (/^[A-Za-z]+$/.test(p)) tokens += Math.ceil(p.length / 4);
+        else tokens += p.length >= 3 ? Math.ceil(p.length / 3) : 1;
+      }
+      return Math.max(1, tokens);
+    }
+
+    function jsNormalizeTemplate(line) {
+      return line.trim()
+        .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<UUID>")
+        .replace(/\d{4}[-/]\d{2}[-/]\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)?/g, "<TS>")
+        .replace(/\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b/g, "<TS>")
+        .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, "<IP>")
+        .replace(/\b\d+(?:\.\d+)?(?:ms|ns|us|µs|s|m|h)\b/g, "<DUR>")
+        .replace(/\b0x[0-9a-f]+\b/gi, "<HEX>")
+        .replace(/\b\d+(?:\.\d+)?(?:%|KB|MB|GB|B)?\b/g, "<NUM>");
+    }
+
+    function jsIsHighSignal(t) {
+      const l = t.toLowerCase();
+      return /panic:|fatal:|error:|error ts|error\[e|undefined:|--- fail:|traceback|assertionerror|circuitopenerror|\.(go|py|ts|js|rs):\d+/.test(l)
+        || /^ERROR|\sERROR\s|\[ERROR\]/.test(t);
+    }
+
+    function jsCompress(raw, opts) {
+      const t0 = performance.now();
+      const rawTokens = jsEstimateTokens(raw);
+      const { clean, removed } = jsSanitize(raw);
+      const lines = clean.split("\n").map(l => l.replace(/[ \t]+$/, ""));
+      if (lines.length && lines[lines.length - 1] === "") lines.pop();
+
+      // Detect mode
+      let mode = opts.mode || "auto";
+      if (mode === "auto") {
+        const sample = lines.slice(0, 60).join("\n");
+        if (/=== RUN |--- PASS:|--- FAIL:/.test(sample)) mode = "test";
+        else if (/^diff --git |^On branch /m.test(sample)) mode = "git";
+        else if (/ CACHED$|^Compiling |^Downloading /m.test(sample)) mode = "build";
+        else mode = "generic";
+      }
+
+      // Mode filter
+      let filtered = [];
+      let modeFolded = 0;
+      let passed = 0;
+      let inFail = false;
+      for (const l of lines) {
+        const t = l.trim();
+        if (mode === "test") {
+          if (/^(=== RUN |=== PAUSE |=== CONT |--- PASS:|--- SKIP:)/.test(t)) {
+            inFail = false;
+            if (t.startsWith("--- PASS:")) passed++;
+            modeFolded++;
+            continue;
+          }
+          if (/^(--- FAIL:|FAIL\b)/.test(t)) { inFail = true; filtered.push({ text: l, pinned: true }); continue; }
+          if (inFail && (/^\s{2,}|\t/.test(l))) { filtered.push({ text: l, pinned: true }); continue; }
+          inFail = false;
+        } else if (mode === "git") {
+          if (/^\(use "git .*\)$/.test(t) || (/^index /.test(l) && l.includes(".."))) { modeFolded++; continue; }
+        } else if (mode === "build") {
+          if (!jsIsHighSignal(t) && ((t.startsWith("#") && t.endsWith(" CACHED")) || /^(Compiling |Downloading |Downloaded )/.test(t))) {
+            modeFolded++;
+            continue;
+          }
+        }
+        filtered.push({ text: l, pinned: jsIsHighSignal(t) || (mode === "git" && /^(diff --git |@@ )/.test(l)) });
+      }
+      if (mode === "test" && modeFolded > 0 && passed > 0) {
+        filtered.unshift({ text: `[test filter: folded ${modeFolded} passing/chatter lines (${passed} passed, 0 skipped); failures preserved verbatim]`, pinned: true });
+      } else if (mode === "build" && modeFolded > 0) {
+        filtered.unshift({ text: `[build filter: folded ${modeFolded} routine progress/cache lines; diagnostics preserved]`, pinned: true });
+      }
+
+      // Dedup
+      const deduped = [];
+      let dedupFolded = 0;
+      const th = opts.dedup_threshold || 3;
+      for (let i = 0; i < filtered.length; ) {
+        const cur = filtered[i];
+        if (cur.pinned || !cur.text.trim()) { deduped.push(cur); i++; continue; }
+        const tmpl = jsNormalizeTemplate(cur.text);
+        let j = i + 1;
+        while (j < filtered.length && !filtered[j].pinned && filtered[j].text.trim() && jsNormalizeTemplate(filtered[j].text) === tmpl) j++;
+        if (j - i >= th) {
+          deduped.push(cur);
+          dedupFolded += (j - i - 1);
+          deduped.push({ text: `  ... [×${j - i - 1} similar lines folded | template: ${tmpl.slice(0, 88)}]`, pinned: false });
+        } else {
+          for (let k = i; k < j; k++) deduped.push(filtered[k]);
+        }
+        i = j;
+      }
+
+      // 3-Zone priority budget
+      const costs = deduped.map(x => jsEstimateTokens(x.text) + 1);
+      const totalCost = costs.reduce((a, b) => a + b, 0);
+      const maxT = opts.max_tokens || 350;
+      const ctxL = opts.context_lines ?? 2;
+      let finalLines = [];
+      let budgetOmitted = 0;
+
+      if (totalCost <= maxT) {
+        finalLines = deduped.map(x => x.text);
+      } else {
+        const keep = new Array(deduped.length).fill(false);
+        let used = 0;
+        const budget = Math.max(32, maxT - 24);
+        deduped.forEach((x, idx) => {
+          if (x.pinned && used + costs[idx] <= budget) { keep[idx] = true; used += costs[idx]; }
+        });
+        deduped.forEach((x, idx) => {
+          if (!x.pinned || !keep[idx]) return;
+          for (let k = Math.max(0, idx - ctxL); k <= Math.min(deduped.length - 1, idx + ctxL); k++) {
+            if (!keep[k] && used + costs[k] <= budget) { keep[k] = true; used += costs[k]; }
+          }
+        });
+        const rem = Math.max(0, budget - used);
+        const headB = Math.max(20, Math.floor(rem / 5));
+        let headU = 0;
+        for (let i = 0; i < deduped.length && headU < headB; i++) {
+          if (keep[i]) continue;
+          if (used + costs[i] > budget || headU + costs[i] > headB) break;
+          keep[i] = true; used += costs[i]; headU += costs[i];
+        }
+        for (let i = deduped.length - 1; i >= 0 && used < budget; i--) {
+          if (keep[i]) continue;
+          if (used + costs[i] > budget) break;
+          keep[i] = true; used += costs[i];
+        }
+        for (let i = 0; i < deduped.length; ) {
+          if (keep[i]) { finalLines.push(deduped[i].text); i++; continue; }
+          let gap = 0, gt = 0;
+          while (i < deduped.length && !keep[i]) { gap++; gt += costs[i]; i++; }
+          budgetOmitted += gap;
+          finalLines.push(`... [omitted ${gap} low-signal lines (~${gt} tokens)] ...`);
+        }
+      }
+
+      const body = finalLines.join("\n");
+      const bodyTokens = jsEstimateTokens(body);
+      const saved = Math.max(0, rawTokens - bodyTokens);
+      const pct = rawTokens > 0 ? (saved / rawTokens) * 100 : 0;
+      const footer = `[snip: saved ${Math.round(pct)}% (${rawTokens} -> ${bodyTokens} est. tokens)]`;
+      const output = body ? `${body}\n${footer}` : footer;
+      const finalTokens = jsEstimateTokens(output);
+      const durMicros = Math.max(1, Math.round((performance.now() - t0) * 1000));
+
+      return {
+        output,
+        detected_mode: mode,
+        metrics: {
+          raw_bytes: raw.length,
+          raw_lines: raw ? raw.split("\n").length : 0,
+          raw_tokens: rawTokens,
+          sanitize_bytes_removed: removed,
+          mode_lines_folded: modeFolded,
+          dedup_lines_folded: dedupFolded,
+          budget_lines_omitted: budgetOmitted,
+          pinned_signal_lines: deduped.filter(x => x.pinned).length,
+          final_bytes: output.length,
+          final_lines: output.split("\n").length,
+          final_tokens: finalTokens,
+          saved_tokens: Math.max(0, rawTokens - finalTokens),
+          saved_percent: rawTokens > 0 ? (Math.max(0, rawTokens - finalTokens) / rawTokens) * 100 : 0,
+          duration_micros: durMicros,
+        },
+      };
+    }
+
+    // =========================================================================
+    // UI Wiring + Auto-Detect Live Go Engine
+    // =========================================================================
+    let liveGoEngine = false;
+    let currentHint = PRESETS.gotest.hint;
+
+    const rawInput = document.getElementById("rawInput");
+    const outputView = document.getElementById("outputView");
+    const modeSelect = document.getElementById("modeSelect");
+    const maxTokens = document.getElementById("maxTokens");
+    const dedupThreshold = document.getElementById("dedupThreshold");
+    const contextLines = document.getElementById("contextLines");
+    const engineBadge = document.getElementById("engineBadge");
+    const selfTestBtn = document.getElementById("selfTestBtn");
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderOutput(res) {
+      const m = res.metrics;
+      document.getElementById("detectedModeLabel").textContent = `detected: ${res.detected_mode}`;
+      document.getElementById("kpiRaw").textContent = m.raw_tokens.toLocaleString();
+      document.getElementById("kpiRawSub").textContent = `${m.raw_bytes.toLocaleString()} bytes`;
+      document.getElementById("kpiFinal").textContent = m.final_tokens.toLocaleString();
+      document.getElementById("kpiFinalSub").textContent = `${m.final_bytes.toLocaleString()} bytes`;
+      document.getElementById("kpiSaved").textContent = `${m.saved_percent.toFixed(1)}%`;
+      document.getElementById("kpiSavedSub").textContent = `-${m.saved_tokens.toLocaleString()} tokens`;
+      document.getElementById("kpiPinned").textContent = m.pinned_signal_lines;
+      document.getElementById("kpiTime").textContent = `${m.duration_micros.toLocaleString()} µs`;
+      const mbps = m.duration_micros > 0 ? ((m.raw_bytes / 1e6) / (m.duration_micros / 1e6)).toFixed(1) : "-";
+      document.getElementById("kpiThroughput").textContent = `${mbps} MB/s`;
+
+      document.getElementById("stSanitize").textContent = `${m.sanitize_bytes_removed.toLocaleString()} bytes stripped`;
+      document.getElementById("stMode").textContent = `${m.mode_lines_folded} lines folded`;
+      document.getElementById("stDedup").textContent = `${m.dedup_lines_folded} lines folded`;
+      document.getElementById("stBudget").textContent = `${m.budget_lines_omitted} lines omitted`;
+
+      document.getElementById("rawMeta").textContent = `${m.raw_lines} lines`;
+      document.getElementById("outMeta").textContent = `${m.final_lines} lines`;
+
+      const htmlLines = (res.output || "").split("\n").map(line => {
+        const esc = escapeHtml(line);
+        if (line.startsWith("[snip:")) return `<span class="ln ln-footer">${esc}</span>`;
+        if (line.startsWith("... [omitted ")) return `<span class="ln ln-omit">${esc}</span>`;
+        if (line.includes("[×") || line.startsWith("[test filter:") || line.startsWith("[build filter:") || line.startsWith("[dedup:")) {
+          return `<span class="ln ln-fold">${esc}</span>`;
+        }
+        if (/FAIL|ERROR|panic:|undefined:|CircuitOpenError|\.(go|py|ts|rs):\d+/.test(line)) {
+          return `<span class="ln ln-err">${esc}</span>`;
+        }
+        return `<span class="ln">${esc}</span>`;
+      });
+      outputView.innerHTML = htmlLines.join("");
+    }
+
+    async function runCompress() {
+      const payload = {
+        raw: rawInput.value,
+        mode: modeSelect.value,
+        command_hint: currentHint,
+        max_tokens: Number(maxTokens.value),
+        dedup_threshold: Number(dedupThreshold.value),
+        context_lines: Number(contextLines.value),
+      };
+      if (liveGoEngine) {
+        const resp = await fetch("/api/compress", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        renderOutput(await resp.json());
+      } else {
+        renderOutput(jsCompress(payload.raw, payload));
+      }
+    }
+
+    async function detectEngine() {
+      try {
+        const resp = await fetch("/api/health");
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.ok && data.engine === "go") {
+            liveGoEngine = true;
+            engineBadge.textContent = `Live Go Engine (${data.go || "go"})`;
+            engineBadge.classList.add("live");
+            selfTestBtn.disabled = false;
+            return;
+          }
+        }
+      } catch (_) {}
+      engineBadge.textContent = "Standalone Browser Mode (JS Mirror)";
+    }
+
+    document.querySelectorAll("[data-preset]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const p = PRESETS[btn.dataset.preset];
+        rawInput.value = p.raw;
+        currentHint = p.hint;
+        modeSelect.value = "auto";
+        runCompress();
+      });
+    });
+
+    selfTestBtn.addEventListener("click", async () => {
+      selfTestBtn.disabled = true;
+      selfTestBtn.textContent = "Running `go test -v`...";
+      try {
+        const resp = await fetch("/api/run-self-test", { method: "POST" });
+        const data = await resp.json();
+        rawInput.value = data.raw || "(no raw spillover needed)";
+        currentHint = data.command;
+        renderOutput(data.result);
+      } finally {
+        selfTestBtn.textContent = "Run Real `go test -v`";
+        selfTestBtn.disabled = false;
+      }
+    });
+
+    maxTokens.addEventListener("input", () => {
+      document.getElementById("maxTokensVal").textContent = maxTokens.value;
+      runCompress();
+    });
+    dedupThreshold.addEventListener("input", () => {
+      document.getElementById("dedupVal").textContent = dedupThreshold.value;
+      runCompress();
+    });
+    contextLines.addEventListener("input", () => {
+      document.getElementById("ctxVal").textContent = contextLines.value;
+      runCompress();
+    });
+    modeSelect.addEventListener("change", runCompress);
+    rawInput.addEventListener("input", () => { currentHint = ""; runCompress(); });
+
+    (async () => {
+      await detectEngine();
+      rawInput.value = PRESETS.gotest.raw;
+      await runCompress();
+    })();
+  </script>
+</body>
+</html>

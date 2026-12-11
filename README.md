@@ -16,6 +16,7 @@ Inspired by public craft repositories like `til`, `toybox`, and digital engineer
 | Date | Snippet | Category | Language | Summary |
 | :--- | :--- | :--- | :--- | :--- |
 | `2026-12-11` | [Token Bucket Rate Limiter](snippets/systems/token-bucket-rate-limiter/) | `systems` | `Python` | Thread-safe monotonic-clock token bucket with burst control, retry-after calculation, and injectable clock for deterministic tests. |
+| `2026-12-11` | [LLM Token-Saving CLI Output Proxy (snip)](snippets/ai-agents/llm-token-proxy/) | `ai-agents` | `Go + HTML` | Zero-dependency Go CLI proxy and library that cuts noisy command output by 70–95% using an O(n) ANSI/CR sanitizer, Drain-lite template folding, error-pinned token budgeting, and a lossless raw-log escape hatch. |
 | `2026-12-11` | [Composable Resilience Kit (Circuit Breaker + Bulkhead + Idempotency)](snippets/architecture/resilience-kit/) | `architecture` | `Python + Go + HTML` | Heavily commented Python & Go implementations of Circuit Breaker, Bulkhead, and Idempotency Store with deterministic fault-injection tests and a shared interactive visual HTML lab. |
 <!-- SNIPPET_INDEX:END -->
 
