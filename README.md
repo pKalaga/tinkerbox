@@ -15,6 +15,7 @@ Inspired by public craft repositories like `til`, `toybox`, and digital engineer
 <!-- SNIPPET_INDEX:START -->
 | Date | Snippet | Category | Language | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `2026-12-16` | [Holiday Memory Engine (Curation, Safety Gates & Declarative Recipes)](snippets/architecture/holiday-memory-engine/) | `architecture` | `Python + Go + HTML` | Zero-dependency Python and Go reference engines modeling billion-user holiday photo recaps—emotional safety gates, perceptual-hash burst dedup, MMR diversity ranking, face-safe collage/Ken Burns JSON recipes, playback invalidation, and lazy-export cost math—paired with an interactive offline HTML lab. |
 | `2026-12-11` | [Token Bucket Rate Limiter](snippets/systems/token-bucket-rate-limiter/) | `systems` | `Python` | Thread-safe monotonic-clock token bucket with burst control, retry-after calculation, and injectable clock for deterministic tests. |
 | `2026-12-11` | [Mini-Redis KV Store (TTL + WAL Crash Recovery)](snippets/systems/mini-redis/) | `systems` | `Go + Python + HTML` | Zero-dependency Go and Python Redis-style KV store with a single-writer actor loop, CRC32 binary WAL, torn-tail crash recovery, hybrid TTL expiration, atomic log compaction, RESP2 TCP server, and interactive HTML lab. |
 | `2026-12-11` | [LLM Token-Saving CLI Output Proxy (snip)](snippets/ai-agents/llm-token-proxy/) | `ai-agents` | `Go + HTML` | Go CLI and library that shorten command output for AI agents by folding repeated logs, prioritizing errors, and saving captured raw output. |

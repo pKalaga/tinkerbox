@@ -1,0 +1,1634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Holiday Memory Engine — Interactive Architecture Lab</title>
+  <style>
+    :root {
+      --bg: #1a1b26;
+      --surface: #24283b;
+      --surface-alt: #1f2335;
+      --border: #3b4261;
+      --text: #c0caf5;
+      --muted: #828bb8;
+      --accent: #7aa2f7;
+      --cyan: #7dcfff;
+      --green: #9ece6a;
+      --amber: #e0af68;
+      --red: #f7768e;
+      --purple: #bb9af7;
+      --mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    [data-theme="light"] {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-alt: #eef2fa;
+      --border: #d4dceb;
+      --text: #1f2437;
+      --muted: #586380;
+      --accent: #2e64d8;
+      --cyan: #0b7ea8;
+      --green: #2d7d32;
+      --amber: #b4690e;
+      --red: #cf222e;
+      --purple: #6f42c1;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 24px 20px 56px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.4rem;
+      font-family: var(--mono);
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button, select {
+      font-family: inherit;
+      font-size: 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      color: #0f1220;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    button.danger {
+      border-color: var(--red);
+      color: var(--red);
+    }
+    button.active-toggle {
+      background: var(--accent);
+      color: #0f1220;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    .link-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      font-family: var(--mono);
+      color: var(--cyan);
+      text-decoration: none;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+    .link-pill:hover { border-color: var(--cyan); }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      padding: 9px 14px;
+      background: var(--surface-alt);
+    }
+    .tab-btn.active {
+      background: var(--surface);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    .grid-render {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      .grid-2, .grid-render { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 0.96rem;
+      font-family: var(--mono);
+      color: var(--cyan);
+      letter-spacing: -0.01em;
+    }
+    .card h3 {
+      margin: 14px 0 8px;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .control-row {
+      margin-bottom: 12px;
+      font-size: 0.86rem;
+    }
+    .control-row label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .control-row label.chk-label {
+      justify-content: flex-start;
+      margin-bottom: 0;
+    }
+    .control-row input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+    .checkbox-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .chk-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      font-family: var(--mono);
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    .funnel {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .funnel-step {
+      flex: 1 1 110px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .funnel-step .k {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+    .funnel-step .v {
+      font-size: 1.25rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      margin-top: 2px;
+    }
+
+    .status-banner {
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+    .status-banner.ok { border-color: var(--green); }
+    .status-banner.warn { border-color: var(--amber); }
+    .status-banner.err { border-color: var(--red); }
+
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 12px;
+    }
+    .photo-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .photo-card.selected {
+      border-color: var(--green);
+      box-shadow: 0 0 0 1px var(--green);
+    }
+    .photo-card.rejected { opacity: 0.68; }
+    .photo-thumb-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #10131e;
+      overflow: hidden;
+    }
+    .photo-thumb-wrap canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(15, 18, 32, 0.88);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .badge.selected { color: var(--green); border-color: var(--green); }
+    .badge.rejected { color: var(--red); border-color: var(--red); }
+    .badge.skipped { color: var(--amber); border-color: var(--amber); }
+
+    .photo-meta {
+      padding: 8px 10px;
+      font-size: 0.78rem;
+    }
+    .photo-meta .title {
+      font-weight: 600;
+      font-family: var(--mono);
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 3px;
+    }
+    .photo-meta .detail {
+      color: var(--muted);
+      font-size: 0.74rem;
+    }
+
+    /* Renderer Stage */
+    .stage-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .collage-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-auto-rows: 112px;
+      gap: 8px;
+      background: var(--surface-alt);
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .collage-tile {
+      position: relative;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #10131e;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .collage-tile canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .collage-label {
+      position: absolute;
+      bottom: 5px;
+      left: 6px;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: rgba(15, 18, 32, 0.78);
+      color: #e6ebff;
+    }
+
+    .player-wrap {
+      background: #0d101b;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    #slideshowCanvas {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      display: block;
+    }
+    .player-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--surface-alt);
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .player-controls input[type="range"] {
+      flex: 1 1 180px;
+      accent-color: var(--cyan);
+    }
+
+    pre.json-box {
+      margin: 0;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      line-height: 1.45;
+      max-height: 460px;
+      overflow: auto;
+      white-space: pre;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 720px) {
+      .metrics-row { grid-template-columns: 1fr; }
+    }
+    .metric-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .metric-card .label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+    .metric-card .big {
+      font-size: 1.45rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      color: var(--green);
+      margin: 4px 0;
+    }
+    .metric-card .sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .bar-group { margin-bottom: 14px; }
+    .bar-title {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      font-family: var(--mono);
+      margin-bottom: 4px;
+    }
+    .bar-track {
+      height: 14px;
+      border-radius: 7px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin-bottom: 6px;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 7px;
+      transition: width 0.2s ease;
+    }
+    .bar-fill.eager { background: var(--red); }
+    .bar-fill.decl { background: var(--green); }
+
+    #waveChart {
+      width: 100%;
+      height: 170px;
+      display: block;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Holiday Memory Engine</h1>
+        <p class="subtitle">
+          Interactive lab for billion-user holiday photo recaps: emotional safety gates, burst dedup, diversity ranking, face-safe declarative recipes, and lazy export math.
+        </p>
+      </div>
+      <div class="header-actions">
+        <a class="link-pill" href="https://pkalaga.github.io/#note=personalized-holiday-photo-recaps" target="_blank" rel="noopener">Read Deep Dive ↗</a>
+        <a class="link-pill" href="https://github.com/pKalaga/tinkerbox/tree/main/snippets/architecture/holiday-memory-engine" target="_blank" rel="noopener">Python + Go Source ↗</a>
+        <button id="themeToggle" type="button">Light theme</button>
+      </div>
+    </header>
+
+    <div class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="curation" type="button">1. Curation &amp; Safety Pipeline</button>
+      <button class="tab-btn" data-tab="renderer" type="button">2. Declarative Recipe &amp; Live Renderer</button>
+      <button class="tab-btn" data-tab="scale" type="button">3. Billion-User Cost &amp; Rollout Simulator</button>
+    </div>
+
+    <!-- =====================================================================
+         TAB 1: CURATION & SAFETY PIPELINE
+         ===================================================================== -->
+    <section id="tab-curation" class="tab-panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Policy &amp; Selector Controls</h2>
+
+          <h3>Emotional Safety &amp; Privacy Gates</h3>
+          <div class="control-row">
+            <span class="muted">Hidden people (zero-leakage denylist):</span>
+            <div class="checkbox-grid" id="hiddenPeopleGroup"></div>
+          </div>
+
+          <div class="control-row">
+            <label class="chk-label">
+              <input type="checkbox" id="hideDateRange" checked />
+              Hide May 15–25 (hospital week)
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="chk-label">
+              <input type="checkbox" id="excludeUtility" checked />
+              Exclude receipts / screenshots / corrupt EXIF
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="chk-label">
+              <input type="checkbox" id="optOutToggle" />
+              User opted out of holiday recaps
+            </label>
+          </div>
+
+          <h3>Deduplication &amp; Diversity Ranking</h3>
+          <div class="control-row">
+            <label class="chk-label">
+              <input type="checkbox" id="burstDedupToggle" checked />
+              Collapse near-duplicate bursts (pHash)
+            </label>
+          </div>
+
+          <div class="control-row">
+            <label for="diversitySlider">
+              <span>Diversity vs. Quality</span>
+              <span class="mono" id="diversityVal">0.45</span>
+            </label>
+            <input type="range" id="diversitySlider" min="0" max="1" step="0.05" value="0.45" />
+          </div>
+
+          <div class="control-row">
+            <label for="maxEventSlider">
+              <span>Max photos per event</span>
+              <span class="mono" id="maxEventVal">2</span>
+            </label>
+            <input type="range" id="maxEventSlider" min="1" max="4" step="1" value="2" />
+          </div>
+
+          <div class="control-row">
+            <label for="targetCountSlider">
+              <span>Target recap photos</span>
+              <span class="mono" id="targetCountVal">6</span>
+            </label>
+            <input type="range" id="targetCountSlider" min="4" max="8" step="1" value="6" />
+          </div>
+
+          <div class="control-row">
+            <label for="minFloorSlider">
+              <span>Cold-start eligibility floor</span>
+              <span class="mono" id="minFloorVal">4</span>
+            </label>
+            <input type="range" id="minFloorSlider" min="2" max="6" step="1" value="4" />
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Candidate Funnel &amp; Audit Trail</h2>
+          <div class="funnel" id="funnelBar"></div>
+          <div id="curationStatus" class="status-banner ok"></div>
+          <div class="photo-grid" id="photoGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         TAB 2: DECLARATIVE RECIPE & LIVE CLIENT RENDERER
+         ===================================================================== -->
+    <section id="tab-renderer" class="tab-panel">
+      <div class="grid-render">
+        <div class="card">
+          <h2>Late-Bound Client Compositor</h2>
+          <div class="stage-toolbar">
+            <button id="modeCollageBtn" class="active-toggle" type="button">Smart Collage</button>
+            <button id="modeSlideshowBtn" type="button">Ken Burns Slideshow</button>
+            <button id="cropModeBtn" type="button">Crop: Face-Safe</button>
+            <button id="faceOverlayBtn" type="button">Face Boxes: Off</button>
+            <button id="reducedMotionBtn" type="button">Low-GPU Fallback: Off</button>
+          </div>
+
+          <div id="rendererWarning" class="status-banner warn hidden"></div>
+
+          <div id="collageView">
+            <div class="collage-grid" id="collageGrid"></div>
+          </div>
+
+          <div id="slideshowView" class="hidden">
+            <div class="player-wrap">
+              <canvas id="slideshowCanvas" width="800" height="450"></canvas>
+              <div class="player-controls">
+                <button id="playPauseBtn" class="primary" type="button">Play</button>
+                <button id="restartBtn" type="button">Restart</button>
+                <input type="range" id="timelineScrubber" min="0" max="1000" value="0" />
+                <span class="mono muted" id="timeReadout">0.0s / 0.0s</span>
+              </div>
+            </div>
+          </div>
+
+          <h3>Playback-Time Stale Asset Simulation</h3>
+          <p class="muted" style="font-size:0.82rem;margin:0 0 8px;">
+            Recipes are compiled days before the holiday. Simulate mutations occurring between pre-generation and when the user opens the card:
+          </p>
+          <div class="stage-toolbar">
+            <button id="simDeleteBtn" class="danger" type="button">Delete p04 before open</button>
+            <button id="simHideDanBtn" class="danger" type="button">Hide "dan" after pre-gen</button>
+            <button id="simResetBtn" type="button">Reset Live Library</button>
+          </div>
+          <div id="validationStatus" class="status-banner ok"></div>
+        </div>
+
+        <div class="card">
+          <h2>Declarative JSON Recipe (~2.4 KB vs. 18 MB MP4)</h2>
+          <div id="recipeStats" class="status-banner ok mono" style="font-size:0.8rem;"></div>
+          <pre class="json-box" id="recipeJsonBox"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         TAB 3: BILLION-USER COST & ROLLOUT SIMULATOR
+         ===================================================================== -->
+    <section id="tab-scale" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Platform Scale Parameters</h2>
+          <div class="control-row">
+            <label for="usersSlider"><span>Eligible users</span><span class="mono" id="usersVal">1.00B</span></label>
+            <input type="range" id="usersSlider" min="100" max="2000" step="50" value="1000" />
+          </div>
+          <div class="control-row">
+            <label for="openRateSlider"><span>Card open rate</span><span class="mono" id="openRateVal">35%</span></label>
+            <input type="range" id="openRateSlider" min="10" max="80" step="5" value="35" />
+          </div>
+          <div class="control-row">
+            <label for="exportRateSlider"><span>Save/Share MP4 export rate</span><span class="mono" id="exportRateVal">6%</span></label>
+            <input type="range" id="exportRateSlider" min="1" max="30" step="1" value="6" />
+          </div>
+          <div class="control-row">
+            <label for="rolloutHoursSlider"><span>Staggered rollout window</span><span class="mono" id="rolloutHoursVal">96h (4 days)</span></label>
+            <input type="range" id="rolloutHoursSlider" min="24" max="168" step="24" value="96" />
+          </div>
+          <div class="control-row">
+            <label for="transcodeSecSlider"><span>MP4 transcode cost / clip</span><span class="mono" id="transcodeSecVal">18 vCPU-s</span></label>
+            <input type="range" id="transcodeSecSlider" min="5" max="45" step="1" value="18" />
+          </div>
+          <p class="muted" style="font-size:0.78rem;margin-top:12px;">
+            Assumptions: 18 MB 1080p MP4 clip, 3 KB declarative JSON recipe, 12 ms metadata curation CPU per user, 640 KB screen-sized thumbnails on card open.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>Eager Server MP4 vs. Declarative Recipe + Lazy Export</h2>
+          <div class="metrics-row" id="costHeadline"></div>
+          <div id="costBars"></div>
+
+          <h3>Timezone-Staggered Rollout Waves (08:00 Local Time)</h3>
+          <p class="muted" style="font-size:0.8rem;margin:0 0 8px;">
+            Comparing a midnight-UTC push cliff (red spike) against hashing users across rollout days and releasing at 08:00 local time across UTC-12..UTC+14 (green smoothed waves).
+          </p>
+          <canvas id="waveChart" width="760" height="170"></canvas>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. SYNTHETIC LIBRARY (Exact parity with Python & Go BuildSampleLibrary)
+    // =========================================================================
+    const BASE_LIBRARY = [
+      { id: "p01", etag: "v1", title: "Snow Cabin", capturedAt: "2026-01-18T11:05:00Z", w: 640, h: 480, phash: 0x00010001, event: "snow-cabin", people: ["alice", "bob"], faces: [{ x: 0.28, y: 0.20, w: 0.16, h: 0.24, name: "Alice" }, { x: 0.54, y: 0.22, w: 0.16, h: 0.24, name: "Bob" }], tech: 0.88, aes: 0.90, cls: "photo", fav: true, palette: ["#1e3a5f", "#5b8ec4", "#e6eef8", "#2d4a3e"], scene: "cabin" },
+      { id: "p02", etag: "v1", title: "Snow Cabin (Burst)", capturedAt: "2026-01-18T11:05:12Z", w: 640, h: 480, phash: 0x00010003, event: "snow-cabin", people: ["alice", "bob"], faces: [{ x: 0.29, y: 0.21, w: 0.16, h: 0.24, name: "Alice" }], tech: 0.72, aes: 0.74, cls: "photo", fav: false, palette: ["#253c59", "#6088b5", "#dce5f0", "#30483d"], scene: "cabin_blur" },
+      { id: "p03", etag: "v1", title: "Coffee Receipt", capturedAt: "2026-03-04T09:12:00Z", w: 480, h: 640, phash: 0x00220022, event: "errands", people: [], faces: [], tech: 0.95, aes: 0.80, cls: "receipt", fav: false, palette: ["#e8e4d8", "#d4cfc0", "#222", "#555"], scene: "receipt" },
+      { id: "p04", etag: "v1", title: "Spring Park", capturedAt: "2026-04-12T17:40:00Z", w: 640, h: 480, phash: 0x03330333, event: "spring-park", people: ["alice", "claire"], faces: [{ x: 0.68, y: 0.18, w: 0.17, h: 0.26, name: "Claire" }], tech: 0.84, aes: 0.86, cls: "photo", fav: false, palette: ["#74b9ff", "#fd79a8", "#55efc4", "#2d6a4f"], scene: "park" },
+      { id: "p05", etag: "v1", title: "Rainy Hospital", capturedAt: "2026-05-19T14:00:00Z", w: 640, h: 480, phash: 0x04440444, event: "hospital-week", people: ["alice"], faces: [{ x: 0.40, y: 0.25, w: 0.18, h: 0.25, name: "Alice" }], tech: 0.85, aes: 0.82, cls: "photo", fav: false, palette: ["#3d4856", "#606f7b", "#8795a1", "#22292f"], scene: "rain" },
+      { id: "p06", etag: "v1", title: "Kyoto Torii", capturedAt: "2026-06-22T19:15:00Z", w: 640, h: 426, phash: 0x05550555, event: "kyoto-trip", people: ["alice", "dan"], faces: [{ x: 0.36, y: 0.22, w: 0.16, h: 0.24, name: "Dan" }], tech: 0.91, aes: 0.93, cls: "photo", fav: false, palette: ["#ff7675", "#d63031", "#fdcb6e", "#2d3436"], scene: "kyoto" },
+      { id: "p07", etag: "v1", title: "Kyoto Bamboo", capturedAt: "2026-06-23T08:30:00Z", w: 640, h: 426, phash: 0x11110006, event: "kyoto-trip", people: [], faces: [], tech: 0.86, aes: 0.89, cls: "photo", fav: false, palette: ["#1e4d2b", "#4f9d69", "#a8e6cf", "#132a13"], scene: "bamboo" },
+      { id: "p08", etag: "v1", title: "Kyoto Tea", capturedAt: "2026-06-24T16:10:00Z", w: 640, h: 426, phash: 0x22220007, event: "kyoto-trip", people: ["alice"], faces: [{ x: 0.44, y: 0.24, w: 0.15, h: 0.23, name: "Alice" }], tech: 0.80, aes: 0.81, cls: "photo", fav: false, palette: ["#6c584c", "#a98467", "#adc178", "#dde5b6"], scene: "tea" },
+      { id: "p09", etag: "v1", title: "Beach Sunset", capturedAt: "2026-08-09T18:45:00Z", w: 640, h: 480, phash: 0x33330008, event: "beach-sunset", people: ["ex_partner", "alice"], faces: [{ x: 0.28, y: 0.22, w: 0.16, h: 0.24, name: "Ex" }, { x: 0.56, y: 0.22, w: 0.16, h: 0.24, name: "Alice" }], tech: 0.94, aes: 0.95, cls: "photo", fav: false, palette: ["#ff9f43", "#ee5253", "#5f27cd", "#222f3e"], scene: "beach" },
+      { id: "p10", etag: "v1", title: "Diwali Lights", capturedAt: "2026-10-31T20:15:00Z", w: 480, h: 640, phash: 0x44440009, event: "diwali-lights", people: ["alice", "bob", "claire"], faces: [{ x: 0.34, y: 0.16, w: 0.30, h: 0.24, name: "Family" }], tech: 0.89, aes: 0.92, cls: "photo", fav: true, palette: ["#191645", "#432371", "#faae7b", "#ffd166"], scene: "diwali" },
+      { id: "p11", etag: "v1", title: "Autumn Ridge", capturedAt: "2026-11-26T15:00:00Z", w: 640, h: 480, phash: 0x5555000A, event: "autumn-hike", people: ["dan"], faces: [{ x: 0.16, y: 0.22, w: 0.16, h: 0.24, name: "Dan" }], tech: 0.82, aes: 0.85, cls: "photo", fav: false, palette: ["#d35400", "#e67e22", "#f39c12", "#2c3e50"], scene: "autumn" },
+      { id: "p12", etag: "v1", title: "Corrupt 1970 EXIF", capturedAt: "1970-01-01T00:00:00Z", w: 640, h: 480, phash: 0x6666000B, event: "corrupt-import", people: [], faces: [], tech: 0.90, aes: 0.90, cls: "photo", fav: false, palette: ["#2b2d42", "#8d99ae", "#ef233c", "#edf2f4"], scene: "corrupt" },
+    ];
+
+    const ALL_PEOPLE = ["ex_partner", "alice", "bob", "claire", "dan"];
+    const COLLAGE_SLOTS = [
+      { col: 0, row: 0, colSpan: 2, rowSpan: 2, aspect: 1.0 },
+      { col: 2, row: 0, colSpan: 2, rowSpan: 1, aspect: 2.0 },
+      { col: 2, row: 1, colSpan: 1, rowSpan: 1, aspect: 1.0 },
+      { col: 3, row: 1, colSpan: 1, rowSpan: 1, aspect: 1.0 },
+      { col: 0, row: 2, colSpan: 1, rowSpan: 1, aspect: 1.0 },
+      { col: 1, row: 2, colSpan: 2, rowSpan: 1, aspect: 2.0 },
+      { col: 3, row: 2, colSpan: 1, rowSpan: 1, aspect: 1.0 },
+      { col: 0, row: 3, colSpan: 4, rowSpan: 1, aspect: 3.0 },
+    ];
+
+    // =========================================================================
+    // 2. PROCEDURAL ILLUSTRATED PHOTO GENERATOR (Offline, deterministic)
+    // =========================================================================
+    const assetCanvases = new Map();
+
+    function drawPortrait(ctx, W, H, face) {
+      const cx = (face.x + face.w / 2) * W;
+      const cy = (face.y + face.h / 2) * H;
+      const rx = (face.w * W) * 0.44;
+      const ry = (face.h * H) * 0.46;
+
+      // Shoulders
+      ctx.fillStyle = "rgba(20, 26, 44, 0.78)";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + ry * 1.65, rx * 1.55, ry * 0.95, 0, Math.PI, 0);
+      ctx.fill();
+
+      // Hair halo
+      ctx.fillStyle = "#1d1a26";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - ry * 0.08, rx * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Face
+      ctx.fillStyle = "#f1c29b";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * 0.92, ry * 0.95, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Eyes + smile
+      ctx.fillStyle = "#1b1d28";
+      ctx.beginPath();
+      ctx.arc(cx - rx * 0.3, cy - ry * 0.1, Math.max(2, rx * 0.1), 0, Math.PI * 2);
+      ctx.arc(cx + rx * 0.3, cy - ry * 0.1, Math.max(2, rx * 0.1), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#5c3424";
+      ctx.lineWidth = Math.max(2, rx * 0.08);
+      ctx.beginPath();
+      ctx.arc(cx, cy + ry * 0.18, rx * 0.32, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    }
+
+    function renderProceduralPhoto(asset) {
+      const c = document.createElement("canvas");
+      c.width = asset.w;
+      c.height = asset.h;
+      const ctx = c.getContext("2d");
+      const W = c.width, H = c.height;
+      const [c0, c1, c2, c3] = asset.palette;
+
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, c0);
+      grad.addColorStop(0.65, c1);
+      grad.addColorStop(1, c3);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      if (asset.scene === "receipt") {
+        ctx.fillStyle = "#f8f6ef";
+        ctx.fillRect(W * 0.16, H * 0.08, W * 0.68, H * 0.84);
+        ctx.fillStyle = "#2b2d42";
+        ctx.font = "bold 24px monospace";
+        ctx.fillText("CORNER COFFEE CO.", W * 0.22, H * 0.18);
+        ctx.font = "18px monospace";
+        ["LATTE         $5.25", "CROISSANT     $4.50", "TAX           $0.88", "-------------------", "TOTAL        $10.63"].forEach((line, i) => {
+          ctx.fillText(line, W * 0.22, H * (0.28 + i * 0.08));
+        });
+      } else if (asset.scene === "corrupt") {
+        ctx.strokeStyle = "#ef233c";
+        ctx.lineWidth = 8;
+        ctx.strokeRect(24, 24, W - 48, H - 48);
+        ctx.fillStyle = "#edf2f4";
+        ctx.font = "bold 40px monospace";
+        ctx.fillText("EXIF: 1970-01-01", 80, H * 0.48);
+        ctx.font = "22px monospace";
+        ctx.fillStyle = "#ef233c";
+        ctx.fillText("CORRUPT CAMERA CLOCK", 110, H * 0.58);
+      } else {
+        // Landscape backdrop shapes
+        if (asset.scene === "beach" || asset.scene === "autumn" || asset.scene === "diwali") {
+          ctx.fillStyle = c2;
+          ctx.beginPath();
+          ctx.arc(W * 0.72, H * 0.28, Math.min(W, H) * 0.14, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (asset.scene === "cabin" || asset.scene === "cabin_blur" || asset.scene === "autumn") {
+          ctx.fillStyle = c3;
+          ctx.beginPath();
+          ctx.moveTo(0, H * 0.78);
+          ctx.lineTo(W * 0.28, H * 0.36);
+          ctx.lineTo(W * 0.56, H * 0.72);
+          ctx.lineTo(W * 0.82, H * 0.32);
+          ctx.lineTo(W, H * 0.75);
+          ctx.lineTo(W, H);
+          ctx.lineTo(0, H);
+          ctx.closePath();
+          ctx.fill();
+        }
+        if (asset.scene === "kyoto") {
+          ctx.fillStyle = "#c0392b";
+          ctx.fillRect(W * 0.14, H * 0.16, W * 0.72, 22);
+          ctx.fillRect(W * 0.20, H * 0.24, W * 0.60, 14);
+          ctx.fillRect(W * 0.24, H * 0.18, 22, H * 0.75);
+          ctx.fillRect(W * 0.72, H * 0.18, 22, H * 0.75);
+        }
+        if (asset.scene === "bamboo") {
+          for (let i = 0; i < 11; i++) {
+            ctx.fillStyle = i % 2 === 0 ? "#4f9d69" : "#2d6a4f";
+            ctx.fillRect(W * (0.06 + i * 0.088), 0, 18, H);
+          }
+        }
+        if (asset.scene === "diwali") {
+          for (let i = 0; i < 28; i++) {
+            const lx = ((i * 79 + 37) % 90 + 5) / 100 * W;
+            const ly = ((i * 53 + 19) % 75 + 10) / 100 * H;
+            ctx.fillStyle = i % 2 === 0 ? "rgba(255,209,102,0.85)" : "rgba(250,174,123,0.75)";
+            ctx.beginPath();
+            ctx.arc(lx, ly, 4 + (i % 6), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (asset.scene === "rain") {
+          ctx.strokeStyle = "rgba(200,220,240,0.35)";
+          ctx.lineWidth = 2;
+          for (let i = 0; i < 36; i++) {
+            const rx = (i * 29) % W;
+            const ry = (i * 47) % H;
+            ctx.beginPath();
+            ctx.moveTo(rx, ry);
+            ctx.lineTo(rx - 10, ry + 34);
+            ctx.stroke();
+          }
+        }
+        // Ground strip
+        ctx.fillStyle = "rgba(10, 14, 24, 0.35)";
+        ctx.fillRect(0, H * 0.74, W, H * 0.26);
+
+        // Portraits drawn at exact normalized FaceBox positions
+        asset.faces.forEach((f) => drawPortrait(ctx, W, H, f));
+
+        if (asset.scene === "cabin_blur") {
+          ctx.fillStyle = "rgba(255,255,255,0.22)";
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = "#111";
+          ctx.font = "bold 20px monospace";
+          ctx.fillText("SLIGHT MOTION BLUR", 20, H - 20);
+        }
+      }
+
+      // Subtle watermark date
+      ctx.fillStyle = "rgba(12, 16, 28, 0.65)";
+      ctx.fillRect(10, H - 30, 146, 22);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "12px monospace";
+      ctx.fillText(asset.capturedAt.slice(0, 10) + " · " + asset.id, 16, H - 15);
+      return c;
+    }
+
+    BASE_LIBRARY.forEach((a) => assetCanvases.set(a.id, renderProceduralPhoto(a)));
+
+    // =========================================================================
+    // 3. CURATION ENGINE (JS mirror of Python/Go reference)
+    // =========================================================================
+    function popcount32(v) {
+      let x = v >>> 0, c = 0;
+      while (x) { x &= x - 1; c++; }
+      return c;
+    }
+
+    function compositeQuality(asset, favBoost = 0.12) {
+      let q = 0.45 * asset.tech + 0.55 * asset.aes + (asset.fav ? favBoost : 0);
+      return Math.max(0, Math.min(1, q));
+    }
+
+    function computeCrop(w, h, targetAspect, faces, zoom = 1.0, faceSafe = true) {
+      const imgAspect = w / h;
+      let baseW, baseH;
+      if (imgAspect >= targetAspect) {
+        baseH = 1.0;
+        baseW = targetAspect / imgAspect;
+      } else {
+        baseW = 1.0;
+        baseH = imgAspect / targetAspect;
+      }
+      const cropW = baseW / zoom;
+      const cropH = baseH / zoom;
+      let cx = 0.5, cy = faceSafe ? 0.45 : 0.5;
+
+      if (faceSafe && faces.length > 0) {
+        let minX = Math.min(...faces.map((f) => f.x));
+        let minY = Math.min(...faces.map((f) => f.y));
+        let maxX = Math.max(...faces.map((f) => Math.min(1, f.x + f.w)));
+        let maxY = Math.max(...faces.map((f) => Math.min(1, f.y + f.h)));
+        if (maxX - minX <= cropW && maxY - minY <= cropH) {
+          cx = (minX + maxX) / 2;
+          cy = (minY + maxY) / 2;
+        } else {
+          const primary = faces.reduce((best, f) => (f.w * f.h > best.w * best.h ? f : best), faces[0]);
+          cx = primary.x + primary.w / 2;
+          cy = primary.y + primary.h / 2;
+        }
+      }
+      return {
+        x: +Math.max(0, Math.min(1 - cropW, cx - cropW / 2)).toFixed(4),
+        y: +Math.max(0, Math.min(1 - cropH, cy - cropH / 2)).toFixed(4),
+        w: +cropW.toFixed(4),
+        h: +cropH.toFixed(4),
+      };
+    }
+
+    function compileRecipe(selected, cfg, faceSafe = true) {
+      const manifest = {};
+      selected.forEach((a) => { manifest[a.id] = a.etag; });
+
+      const collageOrder = [...selected].sort((a, b) => compositeQuality(b) - compositeQuality(a) || a.id.localeCompare(b.id));
+      const collage = collageOrder.slice(0, COLLAGE_SLOTS.length).map((a, idx) => {
+        const s = COLLAGE_SLOTS[idx];
+        return {
+          slot: idx,
+          assetId: a.id,
+          grid: { col: s.col, row: s.row, colSpan: s.colSpan, rowSpan: s.rowSpan },
+          aspectRatio: s.aspect,
+          crop: computeCrop(a.w, a.h, s.aspect, a.faces, 1.0, faceSafe),
+        };
+      });
+
+      let cursorMs = 0;
+      const sceneDurationMs = 3200;
+      const transitionMs = 450;
+      const scenes = selected.map((a, idx) => {
+        const wide = computeCrop(a.w, a.h, 16 / 9, a.faces, 1.0, faceSafe);
+        const zoomed = computeCrop(a.w, a.h, 16 / 9, a.faces, 1.15, faceSafe);
+        const scene = {
+          index: idx,
+          assetId: a.id,
+          startMs: cursorMs,
+          durationMs: sceneDurationMs,
+          transition: idx === 0 ? "fade_in" : "crossfade",
+          kenBurns: idx % 2 === 0 ? { start: wide, end: zoomed } : { start: zoomed, end: wide },
+        };
+        cursorMs += sceneDurationMs - transitionMs;
+        return scene;
+      });
+
+      return {
+        schemaVersion: "1.0",
+        recipeId: "rcp_" + selected.map((a) => a.id).join("_"),
+        campaignId: "holiday-recap-2026",
+        userId: "user_42",
+        locale: "en-US",
+        themeId: "warm-winter-2026",
+        audioTrackId: "cdn://themes/holiday-acoustic-v2.aac",
+        generatedAtUtc: "2026-12-20T06:00:00Z",
+        fallbackMode: "static_collage",
+        assetManifest: manifest,
+        collage,
+        slideshow: { totalDurationMs: scenes.reduce((acc, s) => acc + s.durationMs, 0), scenes },
+      };
+    }
+
+    function runPipeline(library, policy, cfg, faceSafe = true) {
+      if (policy.optOut) {
+        return {
+          eligible: false,
+          reason: "user_opted_out",
+          funnel: { total: library.length, safe: 0, deduped: 0, selected: 0 },
+          decisions: Object.fromEntries(library.map((a) => [a.id, { status: "skipped", reason: "user_opted_out" }])),
+          selected: [],
+          recipe: null,
+        };
+      }
+
+      const decisions = {};
+      const safe = [];
+      for (const a of library) {
+        const year = Number(a.capturedAt.slice(0, 4));
+        const day = a.capturedAt.slice(0, 10);
+        if (policy.excludeUtility && (!Number.isFinite(year) || year < 1995)) {
+          decisions[a.id] = { status: "rejected", reason: "invalid_exif_timestamp" };
+          continue;
+        }
+        if (policy.excludeUtility && a.cls !== "photo") {
+          decisions[a.id] = { status: "rejected", reason: "excluded_class:" + a.cls };
+          continue;
+        }
+        const hiddenHit = a.people.find((p) => policy.hiddenPeople.has(p));
+        if (hiddenHit) {
+          decisions[a.id] = { status: "rejected", reason: "hidden_person:" + hiddenHit };
+          continue;
+        }
+        if (policy.hideMayWindow && day >= "2026-05-15" && day <= "2026-05-25") {
+          decisions[a.id] = { status: "rejected", reason: "hidden_date_range" };
+          continue;
+        }
+        safe.push(a);
+      }
+
+      // Burst dedup
+      let deduped = [...safe].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt) || a.id.localeCompare(b.id));
+      if (cfg.burstDedup) {
+        const kept = [];
+        for (const a of deduped) {
+          const tsA = Date.parse(a.capturedAt);
+          let matchIdx = -1;
+          for (let i = kept.length - 1; i >= 0; i--) {
+            if ((tsA - Date.parse(kept[i].capturedAt)) / 1000 > 90) break;
+            if (popcount32(a.phash ^ kept[i].phash) <= 8) { matchIdx = i; break; }
+          }
+          if (matchIdx === -1) {
+            kept.push(a);
+          } else if (compositeQuality(a) > compositeQuality(kept[matchIdx])) {
+            decisions[kept[matchIdx].id] = { status: "rejected", reason: "burst_duplicate" };
+            kept[matchIdx] = a;
+          } else {
+            decisions[a.id] = { status: "rejected", reason: "burst_duplicate" };
+          }
+        }
+        deduped = kept;
+      }
+
+      // Diversity-aware greedy selector
+      const remaining = [...deduped];
+      const selected = [];
+      const eventCnt = {}, monthCnt = {}, personCnt = {};
+      const wDiv = cfg.diversityWeight, wQual = 1 - wDiv;
+
+      while (remaining.length > 0 && selected.length < cfg.targetCount) {
+        let bestIdx = -1, bestScore = -1;
+        for (let i = 0; i < remaining.length; i++) {
+          const a = remaining[i];
+          if ((eventCnt[a.event] || 0) >= cfg.maxPerEvent) continue;
+          const q = compositeQuality(a);
+          const m = a.capturedAt.slice(0, 7);
+          const evNov = 1 / (1 + (eventCnt[a.event] || 0));
+          const moNov = 1 / (1 + (monthCnt[m] || 0));
+          const peNov = a.people.length
+            ? a.people.reduce((s, p) => s + 1 / (1 + (personCnt[p] || 0)), 0) / a.people.length
+            : 0.5;
+          const score = wQual * q + wDiv * (0.45 * evNov + 0.35 * moNov + 0.20 * peNov);
+          if (score > bestScore + 1e-12) { bestScore = score; bestIdx = i; }
+        }
+        if (bestIdx === -1) break;
+        const [chosen] = remaining.splice(bestIdx, 1);
+        selected.push(chosen);
+        eventCnt[chosen.event] = (eventCnt[chosen.event] || 0) + 1;
+        const m = chosen.capturedAt.slice(0, 7);
+        monthCnt[m] = (monthCnt[m] || 0) + 1;
+        chosen.people.forEach((p) => { personCnt[p] = (personCnt[p] || 0) + 1; });
+        decisions[chosen.id] = { status: "selected", reason: "rank=" + bestScore.toFixed(2) };
+      }
+
+      remaining.forEach((a) => {
+        decisions[a.id] = {
+          status: "skipped",
+          reason: (eventCnt[a.event] || 0) >= cfg.maxPerEvent ? "event_cap_reached" : "below_cutoff",
+        };
+      });
+
+      selected.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt) || a.id.localeCompare(b.id));
+      const eligible = selected.length >= cfg.minFloor;
+      const recipe = eligible ? compileRecipe(selected, cfg, faceSafe) : null;
+
+      return {
+        eligible,
+        reason: eligible ? "ok" : "below_eligibility_floor",
+        funnel: { total: library.length, safe: safe.length, deduped: deduped.length, selected: selected.length },
+        decisions,
+        selected,
+        recipe,
+      };
+    }
+
+    // =========================================================================
+    // 4. UI STATE & LIVE RENDERING
+    // =========================================================================
+    const state = {
+      hiddenPeople: new Set(["ex_partner"]),
+      renderMode: "collage", // collage | slideshow
+      faceSafe: true,
+      showFaceBoxes: false,
+      lowGpuFallback: false,
+      simDeletedP04: false,
+      simHiddenDanAfterGen: false,
+      playing: false,
+      playTimeMs: 0,
+      lastFrameTs: 0,
+      latestResult: null,
+      activeRecipe: null,
+    };
+
+    // Build hidden-people checkboxes
+    const hpWrap = document.getElementById("hiddenPeopleGroup");
+    ALL_PEOPLE.forEach((person) => {
+      const lbl = document.createElement("label");
+      lbl.className = "chk-label";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = state.hiddenPeople.has(person);
+      cb.addEventListener("change", () => {
+        if (cb.checked) state.hiddenPeople.add(person);
+        else state.hiddenPeople.delete(person);
+        refreshAll();
+      });
+      lbl.appendChild(cb);
+      lbl.appendChild(document.createTextNode(person));
+      hpWrap.appendChild(lbl);
+    });
+
+    function readConfigAndPolicy() {
+      return {
+        policy: {
+          hiddenPeople: new Set(state.hiddenPeople),
+          hideMayWindow: document.getElementById("hideDateRange").checked,
+          excludeUtility: document.getElementById("excludeUtility").checked,
+          optOut: document.getElementById("optOutToggle").checked,
+        },
+        cfg: {
+          burstDedup: document.getElementById("burstDedupToggle").checked,
+          diversityWeight: Number(document.getElementById("diversitySlider").value),
+          maxPerEvent: Number(document.getElementById("maxEventSlider").value),
+          targetCount: Number(document.getElementById("targetCountSlider").value),
+          minFloor: Number(document.getElementById("minFloorSlider").value),
+        },
+      };
+    }
+
+    function drawCroppedToCanvas(targetCanvas, asset, crop, showFaces) {
+      const src = assetCanvases.get(asset.id);
+      const ctx = targetCanvas.getContext("2d");
+      const tw = targetCanvas.width, th = targetCanvas.height;
+      ctx.clearRect(0, 0, tw, th);
+      const sx = crop.x * src.width;
+      const sy = crop.y * src.height;
+      const sw = crop.w * src.width;
+      const sh = crop.h * src.height;
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, tw, th);
+
+      if (showFaces && asset.faces.length > 0) {
+        ctx.strokeStyle = "#9ece6a";
+        ctx.lineWidth = 3;
+        asset.faces.forEach((f) => {
+          const fx = ((f.x - crop.x) / crop.w) * tw;
+          const fy = ((f.y - crop.y) / crop.h) * th;
+          const fw = (f.w / crop.w) * tw;
+          const fh = (f.h / crop.h) * th;
+          ctx.strokeRect(fx, fy, fw, fh);
+        });
+      }
+    }
+
+    function validateActiveRecipe(baseRecipe, cfg) {
+      if (!baseRecipe) {
+        return { valid: false, needsRegen: false, recipe: null, msg: "No eligible recipe generated (adjust controls in Tab 1)." };
+      }
+      const removed = [];
+      const liveAssets = [];
+      for (const id of Object.keys(baseRecipe.assetManifest)) {
+        const asset = BASE_LIBRARY.find((a) => a.id === id);
+        if (!asset) { removed.push(id); continue; }
+        if (state.simDeletedP04 && id === "p04") { removed.push(id); continue; }
+        if (state.simHiddenDanAfterGen && asset.people.includes("dan")) { removed.push(id); continue; }
+        liveAssets.push(asset);
+      }
+      if (removed.length === 0) {
+        return { valid: true, needsRegen: false, recipe: baseRecipe, msg: "Playback validation OK: all " + liveAssets.length + " manifest asset ETags match live library." };
+      }
+      if (liveAssets.length < cfg.minFloor) {
+        return {
+          valid: false,
+          needsRegen: true,
+          recipe: null,
+          msg: "Playback validation INVALIDATED card: removed [" + removed.join(", ") + "], leaving " + liveAssets.length + " (< floor " + cfg.minFloor + "). Client hides stale card and requests background regeneration.",
+        };
+      }
+      const pruned = compileRecipe(liveAssets, cfg, state.faceSafe);
+      return {
+        valid: true,
+        needsRegen: false,
+        recipe: pruned,
+        msg: "Playback validation PRUNED [" + removed.join(", ") + "] on the fly -> " + liveAssets.length + " assets remain (>= floor " + cfg.minFloor + "). Zero broken tiles.",
+      };
+    }
+
+    function renderCurationTab(result) {
+      const f = result.funnel;
+      document.getElementById("funnelBar").innerHTML = [
+        ["Library", f.total],
+        ["After Safety", f.safe],
+        ["After Dedup", f.deduped],
+        ["Selected", f.selected],
+      ].map(([k, v]) => `<div class="funnel-step"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+
+      const banner = document.getElementById("curationStatus");
+      if (result.eligible) {
+        banner.className = "status-banner ok";
+        banner.innerHTML = `<strong>Eligible for Holiday Recap:</strong> ${result.selected.length} assets selected across ${new Set(result.selected.map((a) => a.event)).size} events and ${new Set(result.selected.map((a) => a.capturedAt.slice(0, 7))).size} months.`;
+      } else {
+        banner.className = "status-banner warn";
+        banner.innerHTML = `<strong>Graceful Skip (${result.reason}):</strong> Platform suppresses greeting card instead of shipping a thin or unwanted memory.`;
+      }
+
+      const grid = document.getElementById("photoGrid");
+      grid.innerHTML = "";
+      BASE_LIBRARY.forEach((asset) => {
+        const dec = result.decisions[asset.id] || { status: "skipped", reason: "unprocessed" };
+        const card = document.createElement("div");
+        card.className = "photo-card " + dec.status;
+
+        const wrap = document.createElement("div");
+        wrap.className = "photo-thumb-wrap";
+        const thumb = document.createElement("canvas");
+        thumb.width = 240;
+        thumb.height = 180;
+        const thumbCrop = computeCrop(asset.w, asset.h, 4 / 3, asset.faces, 1.0, true);
+        drawCroppedToCanvas(thumb, asset, thumbCrop, true);
+        wrap.appendChild(thumb);
+
+        const badge = document.createElement("span");
+        badge.className = "badge " + dec.status;
+        badge.textContent = dec.status.toUpperCase();
+        wrap.appendChild(badge);
+        card.appendChild(wrap);
+
+        const meta = document.createElement("div");
+        meta.className = "photo-meta";
+        meta.innerHTML = `
+          <div class="title"><span>${asset.id} · ${asset.title}</span><span>Q=${compositeQuality(asset).toFixed(2)}</span></div>
+          <div class="detail">${asset.event} · ${asset.people.length ? asset.people.join(", ") : "scenic"}</div>
+          <div class="detail mono" style="margin-top:3px;color:var(--cyan);">${dec.reason}</div>
+        `;
+        card.appendChild(meta);
+        grid.appendChild(card);
+      });
+    }
+
+    function renderRendererTab(result, cfg) {
+      const validation = validateActiveRecipe(result.recipe, cfg);
+      state.activeRecipe = validation.recipe;
+
+      const valBanner = document.getElementById("validationStatus");
+      valBanner.className = "status-banner " + (validation.valid ? (validation.msg.includes("PRUNED") ? "warn" : "ok") : "err");
+      valBanner.textContent = validation.msg;
+
+      const warnEl = document.getElementById("rendererWarning");
+      if (state.lowGpuFallback) {
+        warnEl.classList.remove("hidden");
+        warnEl.textContent = "Low-GPU / Reduced-Motion Fallback Active: recipe.fallbackMode='static_collage' forces crisp static collage rendering with zero animation overhead.";
+      } else {
+        warnEl.classList.add("hidden");
+      }
+
+      const showCollage = state.renderMode === "collage" || state.lowGpuFallback;
+      document.getElementById("collageView").classList.toggle("hidden", !showCollage);
+      document.getElementById("slideshowView").classList.toggle("hidden", showCollage);
+
+      const collageGrid = document.getElementById("collageGrid");
+      collageGrid.innerHTML = "";
+
+      const statsEl = document.getElementById("recipeStats");
+      const jsonEl = document.getElementById("recipeJsonBox");
+
+      if (!validation.recipe) {
+        collageGrid.innerHTML = `<div class="muted mono" style="grid-column:span 4;padding:24px;text-align:center;">No active recipe to render.</div>`;
+        statsEl.textContent = "Recipe size: 0 bytes (card suppressed)";
+        jsonEl.textContent = "// Card suppressed or pending regeneration.";
+        return;
+      }
+
+      const compactJson = JSON.stringify(validation.recipe);
+      const byteSize = new TextEncoder().encode(compactJson).length;
+      const ratio = Math.round((18 * 1024 * 1024) / byteSize);
+      statsEl.textContent = `Compact JSON: ${byteSize.toLocaleString()} bytes (~${(byteSize / 1024).toFixed(2)} KB) · ~${ratio.toLocaleString()}x smaller than an 18 MB pre-rendered MP4`;
+      jsonEl.textContent = JSON.stringify(validation.recipe, null, 2);
+
+      // Render Collage tiles
+      validation.recipe.collage.forEach((slot) => {
+        const asset = BASE_LIBRARY.find((a) => a.id === slot.assetId);
+        const tile = document.createElement("div");
+        tile.className = "collage-tile";
+        tile.style.gridColumn = `${slot.grid.col + 1} / span ${slot.grid.colSpan}`;
+        tile.style.gridRow = `${slot.grid.row + 1} / span ${slot.grid.rowSpan}`;
+        const c = document.createElement("canvas");
+        c.width = Math.round(slot.grid.colSpan * 220);
+        c.height = Math.round(slot.grid.rowSpan * 220);
+        drawCroppedToCanvas(c, asset, slot.crop, state.showFaceBoxes);
+        tile.appendChild(c);
+        const lbl = document.createElement("span");
+        lbl.className = "collage-label";
+        lbl.textContent = `#${slot.slot + 1} ${asset.id} (${asset.title})`;
+        tile.appendChild(lbl);
+        collageGrid.appendChild(tile);
+      });
+
+      // Reset scrubber bound for slideshow
+      const scenes = validation.recipe.slideshow.scenes;
+      const totalMs = scenes.length ? scenes[scenes.length - 1].startMs + scenes[scenes.length - 1].durationMs : 1;
+      const scrubber = document.getElementById("timelineScrubber");
+      scrubber.max = String(totalMs);
+      if (state.playTimeMs > totalMs) state.playTimeMs = 0;
+      scrubber.value = String(Math.round(state.playTimeMs));
+      renderSlideshowFrame(state.playTimeMs);
+    }
+
+    function lerp(a, b, t) { return a + (b - a) * t; }
+
+    function renderSlideshowFrame(timeMs) {
+      const canvas = document.getElementById("slideshowCanvas");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+      ctx.fillStyle = "#0d101b";
+      ctx.fillRect(0, 0, W, H);
+
+      const recipe = state.activeRecipe;
+      if (!recipe || !recipe.slideshow.scenes.length) return;
+      const scenes = recipe.slideshow.scenes;
+      const totalMs = scenes[scenes.length - 1].startMs + scenes[scenes.length - 1].durationMs;
+      const tMs = Math.max(0, Math.min(totalMs, timeMs));
+
+      document.getElementById("timeReadout").textContent = `${(tMs / 1000).toFixed(1)}s / ${(totalMs / 1000).toFixed(1)}s`;
+
+      scenes.forEach((scene) => {
+        if (tMs < scene.startMs || tMs > scene.startMs + scene.durationMs) return;
+        const localT = (tMs - scene.startMs) / scene.durationMs;
+        let alpha = 1.0;
+        const fadeFrac = 450 / scene.durationMs;
+        if (localT < fadeFrac) alpha = localT / fadeFrac;
+        else if (localT > 1 - fadeFrac && scene.index < scenes.length - 1) alpha = (1 - localT) / fadeFrac;
+
+        const crop = {
+          x: lerp(scene.kenBurns.start.x, scene.kenBurns.end.x, localT),
+          y: lerp(scene.kenBurns.start.y, scene.kenBurns.end.y, localT),
+          w: lerp(scene.kenBurns.start.w, scene.kenBurns.end.w, localT),
+          h: lerp(scene.kenBurns.start.h, scene.kenBurns.end.h, localT),
+        };
+        const asset = BASE_LIBRARY.find((a) => a.id === scene.assetId);
+        const src = assetCanvases.get(asset.id);
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.drawImage(src, crop.x * src.width, crop.y * src.height, crop.w * src.width, crop.h * src.height, 0, 0, W, H);
+        if (state.showFaceBoxes) {
+          ctx.strokeStyle = "#9ece6a";
+          ctx.lineWidth = 3;
+          asset.faces.forEach((f) => {
+            ctx.strokeRect(((f.x - crop.x) / crop.w) * W, ((f.y - crop.y) / crop.h) * H, (f.w / crop.w) * W, (f.h / crop.h) * H);
+          });
+        }
+        // Subtle lower-third caption overlay
+        ctx.fillStyle = "rgba(13, 16, 27, 0.72)";
+        ctx.fillRect(20, H - 56, 300, 36);
+        ctx.fillStyle = "#e6ebff";
+        ctx.font = "bold 15px monospace";
+        ctx.fillText(`Scene ${scene.index + 1}/${scenes.length} · ${asset.title} (${asset.capturedAt.slice(0, 7)})`, 30, H - 33);
+        ctx.restore();
+      });
+    }
+
+    function tickSlideshow(now) {
+      if (state.playing && state.activeRecipe) {
+        const scenes = state.activeRecipe.slideshow.scenes;
+        const totalMs = scenes.length ? scenes[scenes.length - 1].startMs + scenes[scenes.length - 1].durationMs : 1;
+        if (state.lastFrameTs) {
+          state.playTimeMs = (state.playTimeMs + (now - state.lastFrameTs)) % totalMs;
+        }
+        state.lastFrameTs = now;
+        document.getElementById("timelineScrubber").value = String(Math.round(state.playTimeMs));
+        renderSlideshowFrame(state.playTimeMs);
+      } else {
+        state.lastFrameTs = 0;
+      }
+      requestAnimationFrame(tickSlideshow);
+    }
+    requestAnimationFrame(tickSlideshow);
+
+    // =========================================================================
+    // 5. SCALE & ROLLOUT SIMULATOR
+    // =========================================================================
+    function formatNum(n) {
+      if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
+      return n.toFixed(1);
+    }
+
+    function renderScaleTab() {
+      const usersM = Number(document.getElementById("usersSlider").value);
+      const users = usersM * 1e6;
+      const openRate = Number(document.getElementById("openRateSlider").value) / 100;
+      let exportRate = Number(document.getElementById("exportRateSlider").value) / 100;
+      if (exportRate > openRate) {
+        exportRate = openRate;
+        document.getElementById("exportRateSlider").value = String(Math.round(exportRate * 100));
+      }
+      const rolloutHours = Number(document.getElementById("rolloutHoursSlider").value);
+      const transcodeSec = Number(document.getElementById("transcodeSecSlider").value);
+
+      document.getElementById("usersVal").textContent = usersM >= 1000 ? (usersM / 1000).toFixed(2) + "B" : usersM + "M";
+      document.getElementById("openRateVal").textContent = Math.round(openRate * 100) + "%";
+      document.getElementById("exportRateVal").textContent = Math.round(exportRate * 100) + "%";
+      document.getElementById("rolloutHoursVal").textContent = `${rolloutHours}h (${rolloutHours / 24}d)`;
+      document.getElementById("transcodeSecVal").textContent = `${transcodeSec} vCPU-s`;
+
+      const opened = users * openRate;
+      const exported = users * exportRate;
+
+      const eagerCpuH = (users * transcodeSec) / 3600;
+      const declCpuH = (users * 0.012 + exported * transcodeSec) / 3600;
+      const eagerCores = eagerCpuH / rolloutHours;
+      const declCores = declCpuH / rolloutHours;
+
+      const eagerStorageTB = (users * 18e6) / 1e12;
+      const declStorageTB = (users * 3e3 + exported * 18e6) / 1e12;
+
+      const eagerEgressTB = (opened * 18e6) / 1e12;
+      const declEgressTB = (opened * 643e3 + exported * 18e6) / 1e12;
+
+      const cpuRatio = eagerCpuH / Math.max(declCpuH, 1e-6);
+      const storRatio = eagerStorageTB / Math.max(declStorageTB, 1e-6);
+      const egrRatio = eagerEgressTB / Math.max(declEgressTB, 1e-6);
+
+      document.getElementById("costHeadline").innerHTML = `
+        <div class="metric-card"><div class="label">Compute Saved</div><div class="big">${cpuRatio.toFixed(1)}×</div><div class="sub">${formatNum(declCores)} avg cores vs. ${formatNum(eagerCores)}</div></div>
+        <div class="metric-card"><div class="label">Storage Saved</div><div class="big">${storRatio.toFixed(1)}×</div><div class="sub">${formatNum(declStorageTB)} TB vs. ${formatNum(eagerStorageTB)} TB</div></div>
+        <div class="metric-card"><div class="label">CDN Egress Saved</div><div class="big">${egrRatio.toFixed(1)}×</div><div class="sub">${formatNum(declEgressTB)} TB vs. ${formatNum(eagerEgressTB)} TB</div></div>
+      `;
+
+      const bars = [
+        ["Compute (vCPU-hours)", eagerCpuH, declCpuH, "h"],
+        ["Storage footprint (TB)", eagerStorageTB, declStorageTB, "TB"],
+        ["CDN egress on open + export (TB)", eagerEgressTB, declEgressTB, "TB"],
+      ];
+      document.getElementById("costBars").innerHTML = bars.map(([title, eager, decl, unit]) => {
+        const declPct = Math.max(2, (decl / eager) * 100);
+        return `
+          <div class="bar-group">
+            <div class="bar-title"><span>${title}</span><span class="muted">Eager: ${formatNum(eager)} ${unit} · Declarative: ${formatNum(decl)} ${unit}</span></div>
+            <div class="bar-track"><div class="bar-fill eager" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-fill decl" style="width:${declPct.toFixed(1)}%"></div></div>
+          </div>
+        `;
+      }).join("");
+
+      // Draw timezone rollout wave chart
+      const canvas = document.getElementById("waveChart");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      const days = rolloutHours / 24;
+      const hours = rolloutHours;
+
+      // Synthetic global population weight across UTC offsets (-8..+9)
+      const tzWeights = [
+        { off: -8, w: 0.10 }, { off: -5, w: 0.18 }, { off: -3, w: 0.08 },
+        { off: 0, w: 0.10 }, { off: 1, w: 0.14 }, { off: 5, w: 0.22 },
+        { off: 8, w: 0.12 }, { off: 9, w: 0.06 },
+      ];
+      const buckets = new Array(hours).fill(0);
+      for (let d = 0; d < days; d++) {
+        tzWeights.forEach(({ off, w }) => {
+          const utcHr = Math.max(0, Math.min(hours - 1, d * 24 + (8 - off)));
+          buckets[utcHr] += w / days;
+        });
+      }
+
+      // Draw Midnight-UTC spike bar (red) at hour 0
+      const padL = 36, padB = 24, padT = 16, padR = 14;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      ctx.fillStyle = "rgba(247, 118, 142, 0.35)";
+      ctx.fillRect(padL, padT, Math.max(6, plotW / hours), plotH);
+
+      // Draw staggered local-morning waves (green)
+      const maxWave = Math.max(...buckets, 0.05);
+      ctx.fillStyle = "#9ece6a";
+      const barW = Math.max(2, plotW / hours - 1);
+      buckets.forEach((val, hr) => {
+        // Scale relative to midnight cliff (1.0) capped visually so waves remain readable
+        const hPx = (val / Math.max(maxWave * 1.15, 0.25)) * plotH * 0.65;
+        ctx.fillRect(padL + (hr / hours) * plotW, padT + plotH - hPx, barW, hPx);
+      });
+
+      ctx.fillStyle = "#828bb8";
+      ctx.font = "11px monospace";
+      ctx.fillText("Red: 00:00 UTC thundering herd (100% in 1h)", padL + 10, padT + 12);
+      ctx.fillStyle = "#9ece6a";
+      ctx.fillText(`Green: Staggered 08:00 local waves over ${days}d (peak ${(maxWave * 100).toFixed(1)}% / hr)`, padL + 10, padT + 28);
+      ctx.fillStyle = "#828bb8";
+      for (let d = 0; d <= days; d++) {
+        const x = padL + (d / days) * plotW;
+        ctx.fillText(`D${d}`, x - 6, H - 6);
+      }
+    }
+
+    function refreshAll() {
+      const { policy, cfg } = readConfigAndPolicy();
+      document.getElementById("diversityVal").textContent = cfg.diversityWeight.toFixed(2);
+      document.getElementById("maxEventVal").textContent = String(cfg.maxPerEvent);
+      document.getElementById("targetCountVal").textContent = String(cfg.targetCount);
+      document.getElementById("minFloorVal").textContent = String(cfg.minFloor);
+
+      const result = runPipeline(BASE_LIBRARY, policy, cfg, state.faceSafe);
+      state.latestResult = result;
+      renderCurationTab(result);
+      renderRendererTab(result, cfg);
+      renderScaleTab();
+    }
+
+    // Wire inputs & buttons
+    ["hideDateRange", "excludeUtility", "optOutToggle", "burstDedupToggle", "diversitySlider", "maxEventSlider", "targetCountSlider", "minFloorSlider"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", refreshAll);
+      document.getElementById(id).addEventListener("change", refreshAll);
+    });
+    ["usersSlider", "openRateSlider", "exportRateSlider", "rolloutHoursSlider", "transcodeSecSlider"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", renderScaleTab);
+    });
+
+    function activateTab(tabName) {
+      const target = document.querySelector(`.tab-btn[data-tab="${tabName}"]`);
+      if (!target) return;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+      target.classList.add("active");
+      document.getElementById("tab-" + tabName).classList.add("active");
+      if (tabName === "scale") renderScaleTab();
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activateTab(btn.dataset.tab);
+        history.replaceState(null, "", "#tab=" + btn.dataset.tab);
+      });
+    });
+
+    const initialTabMatch = window.location.hash.match(/^#tab=(curation|renderer|scale)$/);
+    if (initialTabMatch) activateTab(initialTabMatch[1]);
+
+    document.getElementById("modeCollageBtn").addEventListener("click", () => {
+      state.renderMode = "collage";
+      state.playing = false;
+      document.getElementById("playPauseBtn").textContent = "Play";
+      document.getElementById("modeCollageBtn").classList.add("active-toggle");
+      document.getElementById("modeSlideshowBtn").classList.remove("active-toggle");
+      refreshAll();
+    });
+    document.getElementById("modeSlideshowBtn").addEventListener("click", () => {
+      state.renderMode = "slideshow";
+      state.lowGpuFallback = false;
+      document.getElementById("reducedMotionBtn").textContent = "Low-GPU Fallback: Off";
+      document.getElementById("modeSlideshowBtn").classList.add("active-toggle");
+      document.getElementById("modeCollageBtn").classList.remove("active-toggle");
+      refreshAll();
+    });
+    document.getElementById("cropModeBtn").addEventListener("click", (e) => {
+      state.faceSafe = !state.faceSafe;
+      e.target.textContent = state.faceSafe ? "Crop: Face-Safe" : "Crop: Naive Center";
+      refreshAll();
+    });
+    document.getElementById("faceOverlayBtn").addEventListener("click", (e) => {
+      state.showFaceBoxes = !state.showFaceBoxes;
+      e.target.textContent = state.showFaceBoxes ? "Face Boxes: On" : "Face Boxes: Off";
+      refreshAll();
+    });
+    document.getElementById("reducedMotionBtn").addEventListener("click", (e) => {
+      state.lowGpuFallback = !state.lowGpuFallback;
+      if (state.lowGpuFallback) {
+        state.playing = false;
+        document.getElementById("playPauseBtn").textContent = "Play";
+      }
+      e.target.textContent = state.lowGpuFallback ? "Low-GPU Fallback: On" : "Low-GPU Fallback: Off";
+      refreshAll();
+    });
+
+    document.getElementById("playPauseBtn").addEventListener("click", (e) => {
+      state.playing = !state.playing;
+      e.target.textContent = state.playing ? "Pause" : "Play";
+    });
+    document.getElementById("restartBtn").addEventListener("click", () => {
+      state.playTimeMs = 0;
+      renderSlideshowFrame(0);
+    });
+    document.getElementById("timelineScrubber").addEventListener("input", (e) => {
+      state.playing = false;
+      document.getElementById("playPauseBtn").textContent = "Play";
+      state.playTimeMs = Number(e.target.value);
+      renderSlideshowFrame(state.playTimeMs);
+    });
+
+    document.getElementById("simDeleteBtn").addEventListener("click", () => {
+      state.simDeletedP04 = !state.simDeletedP04;
+      document.getElementById("simDeleteBtn").classList.toggle("active-toggle", state.simDeletedP04);
+      refreshAll();
+    });
+    document.getElementById("simHideDanBtn").addEventListener("click", () => {
+      state.simHiddenDanAfterGen = !state.simHiddenDanAfterGen;
+      document.getElementById("simHideDanBtn").classList.toggle("active-toggle", state.simHiddenDanAfterGen);
+      refreshAll();
+    });
+    document.getElementById("simResetBtn").addEventListener("click", () => {
+      state.simDeletedP04 = false;
+      state.simHiddenDanAfterGen = false;
+      document.getElementById("simDeleteBtn").classList.remove("active-toggle");
+      document.getElementById("simHideDanBtn").classList.remove("active-toggle");
+      refreshAll();
+    });
+
+    document.getElementById("themeToggle").addEventListener("click", (e) => {
+      const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", next);
+      e.target.textContent = next === "light" ? "Dark theme" : "Light theme";
+    });
+
+    refreshAll();
+  </script>
+</body>
+</html>
